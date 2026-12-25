@@ -1,0 +1,76 @@
+name: Bildschirmfotos
+
+# Startet die echte App auf Windows und macOS und fotografiert den Bildschirm.
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shot:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: TeX-Live/setup-texlive-action@v4
+        with:
+          packages: >-
+            scheme-basic collection-latex collection-latexrecommended collection-fontsrecommended
+            latexmk biber biblatex csquotes babel-german hyphen-german geometry setspace booktabs
+            hyperref psnfss helvetic iftex synctex
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npx tauri build --no-bundle
+      - name: Beispielprojekt übersetzen
+        shell: bash
+        run: |
+          mkdir -p demo shots
+          cp src-tauri/templates/seminararbeit/* demo/
+          cd demo && latexmk -pdf -synctex=1 -bibtex -outdir=build -interaction=nonstopmode main.tex
+      - name: Windows fotografieren
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1600 -Height 900 -Force
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item -Path $key -Force | Out-Null
+          foreach ($mode in @(@('hell', 1), @('dunkel', 0))) {
+            Set-ItemProperty $key AppsUseLightTheme $mode[1]
+            Set-ItemProperty $key EnableTransparency 1
+            $app = Start-Process src-tauri\target\release\glimmertex.exe -ArgumentList "$pwd\demo\main.tex" -PassThru
+            Start-Sleep 12
+            (New-Object -ComObject WScript.Shell).AppActivate($app.Id) | Out-Null
+            Start-Sleep 2
+            $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = New-Object System.Drawing.Bitmap $size.Width, $size.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+            $image.Save("$pwd\shots\windows-$($mode[0]).png")
+            Stop-Process -Id $app.Id
+            Start-Sleep 2
+          }
+      - name: macOS fotografieren
+        if: runner.os == 'macOS'
+        run: |
+          src-tauri/target/release/glimmertex "$PWD/demo/main.tex" &
+          app=$!
+          sleep 15
+          screencapture -x shots/macos.png
+          kill $app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shots-${{ runner.os }}
+          path: shots

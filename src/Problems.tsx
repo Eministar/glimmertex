@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { basename, type Diagnostic } from './api';
 
 interface Props {
@@ -9,12 +10,14 @@ interface Props {
   onToggle: (open: boolean) => void;
   onView: (view: 'problems' | 'log') => void;
   onJump: (diagnostic: Diagnostic) => void;
+  /** Angaben rechts in der Statusleiste. */
+  children?: ReactNode;
 }
 
 const ORDER = { error: 0, warning: 1, box: 2 };
 const LABEL = { error: 'Fehler', warning: 'Warnung', box: 'Satz' };
 
-export function Problems({ diagnostics, log, status, open, view, onToggle, onView, onJump }: Props) {
+export function Problems({ diagnostics, log, status, open, view, onToggle, onView, onJump, children }: Props) {
   const count = (s: Diagnostic['severity']) => diagnostics.filter((d) => d.severity === s).length;
   const select = (next: 'problems' | 'log') => { onView(next); onToggle(!open || view !== next); };
   return (
@@ -27,6 +30,7 @@ export function Problems({ diagnostics, log, status, open, view, onToggle, onVie
         </button>
         <button aria-pressed={open && view === 'log'} onClick={() => select('log')}>Log</button>
         <span className="status" role="status">{status}</span>
+        <span className="file-info">{children}</span>
       </header>
       {open && view === 'problems' && (
         <ul className="problem-list">

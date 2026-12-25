@@ -16,6 +16,7 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
+    "@fluentui/svg-icons": "1.1.348",
     "@lezer/highlight": "^1.2.5",
     "@tauri-apps/api": "^2.13.0",
     "@winonweb/react": "0.1.0-beta.5",

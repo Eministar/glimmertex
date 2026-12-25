@@ -20,7 +20,7 @@ interface Doc {
   timer?: number;
 }
 
-export interface Tab { path: string; dirty: boolean }
+export interface Tab { path: string; dirty: boolean; crlf: boolean; bom: boolean }
 
 export interface Handlers {
   onSaved: () => void;
@@ -39,9 +39,10 @@ export function useDocuments(handlers: Handlers) {
   events.current = handlers;
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  const [cursor, setCursor] = useState({ line: 1, column: 1 });
 
   const publish = useCallback(() => {
-    setTabs([...docs.current.values()].map((d) => ({ path: d.path, dirty: d.version !== d.saved })));
+    setTabs([...docs.current.values()].map((d) => ({ path: d.path, dirty: d.version !== d.saved, crlf: d.crlf, bom: d.bom })));
     setActive(activeRef.current);
   }, []);
 
@@ -60,6 +61,9 @@ export function useDocuments(handlers: Handlers) {
     const doc = path ? docs.current.get(path) : undefined;
     if (doc && view.current) {
       view.current.setState(doc.state);
+      const head = doc.state.selection.main.head;
+      const line = doc.state.doc.lineAt(head);
+      setCursor({ line: line.number, column: head - line.from + 1 });
       requestAnimationFrame(() => { if (view.current && activeRef.current === path) view.current.scrollDOM.scrollTop = doc.scroll; });
     }
     publish();
@@ -102,7 +106,7 @@ export function useDocuments(handlers: Handlers) {
     if (wasClean) publish();
   };
 
-  const newState = (path: string, content: string) => createState(content, () => symbols.current, changed(path));
+  const newState = (path: string, content: string) => createState(content, () => symbols.current, changed(path), (line, column) => setCursor({ line, column }));
 
   const reload = async (doc: Doc) => {
     const file = await api.readFile(doc.path);
@@ -175,5 +179,5 @@ export function useDocuments(handlers: Handlers) {
 
   const openSearch = () => { if (view.current) openSearchPanel(view.current); };
 
-  return { tabs, active, activeRef, view, symbols, attach, open, show, close, closeAll, saveAll, refresh, openSearch };
+  return { cursor, tabs, active, activeRef, view, symbols, attach, open, show, close, closeAll, saveAll, refresh, openSearch };
 }

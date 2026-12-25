@@ -1,30 +1,32 @@
-// Eigene Strich-Icons: die Windows-Icon-Schrift gibt es unter macOS nicht.
-const PATHS: Record<string, string> = {
-  open: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-  save: 'M5 4h11l3 3v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM8 4v5h7V4M8 20v-6h8v6',
-  play: 'M8 5.5v13l10-6.5z',
-  stop: 'M7 7h10v10H7z',
-  bold: 'M7 5h6a3.5 3.5 0 0 1 0 7H7zm0 7h7a3.5 3.5 0 0 1 0 7H7z',
-  italic: 'M11 5h6M7 19h6M14 5l-4 14',
-  heading: 'M6 5v14M18 5v14M6 12h12',
-  list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
-  math: 'M17 6V5H6l6 7-6 7h11v-1',
-  insert: 'M4 5h16v14H4zM4 10h16M10 10v9',
-  export: 'M12 15V4m0 0L8 8m4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4',
-  settings: 'M4 7h9m4 0h3M4 17h3m4 0h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-  plus: 'M12 5v14M5 12h14',
-  minus: 'M5 12h14',
-  fit: 'M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4',
-  close: 'M7 7l10 10M17 7 7 17',
-  chevron: 'M7 10l5 5 5-5',
-  sync: 'M4 12h13m0 0-5-5m5 5-5 5M20 5v14',
+// Fluent System Icons von Microsoft: dieselbe Familie wie in Windows 11, auch unter macOS verfügbar.
+import add from '@fluentui/svg-icons/icons/add_16_regular.svg?raw';
+import bold from '@fluentui/svg-icons/icons/text_bold_16_regular.svg?raw';
+import close from '@fluentui/svg-icons/icons/dismiss_16_regular.svg?raw';
+import document from '@fluentui/svg-icons/icons/document_16_regular.svg?raw';
+import exportPdf from '@fluentui/svg-icons/icons/arrow_export_16_regular.svg?raw';
+import fit from '@fluentui/svg-icons/icons/arrow_fit_16_regular.svg?raw';
+import heading from '@fluentui/svg-icons/icons/text_header_1_20_regular.svg?raw';
+import insert from '@fluentui/svg-icons/icons/table_16_regular.svg?raw';
+import italic from '@fluentui/svg-icons/icons/text_italic_16_regular.svg?raw';
+import list from '@fluentui/svg-icons/icons/text_bullet_list_16_regular.svg?raw';
+import math from '@fluentui/svg-icons/icons/math_formula_16_regular.svg?raw';
+import minus from '@fluentui/svg-icons/icons/subtract_16_regular.svg?raw';
+import open from '@fluentui/svg-icons/icons/folder_open_16_regular.svg?raw';
+import play from '@fluentui/svg-icons/icons/play_16_regular.svg?raw';
+import save from '@fluentui/svg-icons/icons/save_16_regular.svg?raw';
+import search from '@fluentui/svg-icons/icons/search_16_regular.svg?raw';
+import settings from '@fluentui/svg-icons/icons/settings_16_regular.svg?raw';
+import stop from '@fluentui/svg-icons/icons/stop_16_regular.svg?raw';
+import sync from '@fluentui/svg-icons/icons/arrow_sync_circle_16_regular.svg?raw';
+
+const ICONS = {
+  bold, close, document, export: exportPdf, fit, heading, insert, italic, list, math, minus, open, play,
+  plus: add, save, search, settings, stop, sync,
 };
 
-export function Icon({ name, size = 16 }: { name: keyof typeof PATHS; size?: number }) {
+export function Icon({ name, size = 16 }: { name: keyof typeof ICONS; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={PATHS[name]} />
-    </svg>
+    <span className="icon" aria-hidden="true" style={{ width: size, height: size }}
+      dangerouslySetInnerHTML={{ __html: ICONS[name] }} />
   );
 }

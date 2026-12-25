@@ -138,7 +138,7 @@ try {
   await screenshot('5-menue');
   await run(`[...document.querySelectorAll('win-menu-flyout-item')].find((i) => i.textContent === 'Gleichung').click()`);
   await until(`return document.querySelector('.cm-content').textContent.includes('\\\\begin{equation}')`, 'Menüeintrag');
-  await press('.sidebar .icon-button[title="Neue Datei"]');
+  await press('.new-tab');
   await sleep(500);
   await screenshot('6-dialog');
   const box = Object.values(await call('POST', `${session}/element`, { using: 'css selector', value: 'win-content-dialog win-text-box' }))[0];

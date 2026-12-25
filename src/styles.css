@@ -12,38 +12,91 @@
 :root[data-win-theme='dark'] { color-scheme: dark; }
 
 html, body, #root { height: 100%; overflow: hidden; }
-html { background: var(--win-solid-background-fill-color-base); }
+/* Ohne Fenstermaterial feste WinUI-Farben, mit Mica/Vibrancy durchscheinende Ebenen. */
+:root {
+  --surface-bar: light-dark(#f9f9f9, #2c2c2c);
+  --surface-editor: light-dark(#ffffff, #272727);
+  --surface-side: light-dark(#f3f3f3, #202020);
+}
+:root.material {
+  --surface-bar: light-dark(rgb(255 255 255 / 0.72), rgb(58 58 58 / 0.45));
+  --surface-editor: light-dark(rgb(255 255 255 / 0.86), rgb(36 36 36 / 0.72));
+  --surface-side: transparent;
+}
+html { background: var(--surface-side); }
 html.material { background: transparent; }
 body { cursor: default; user-select: none; }
 [hidden] { display: none !important; }
 
-.app { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100%; }
+.app {
+  display: grid; height: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 40px auto auto minmax(0, 1fr) auto;
+}
 
-.toolbar { grid-row: 1; display: flex; align-items: center; gap: 4px; padding: 8px; min-width: 0; }
-:root[data-os='macos'] .toolbar { padding-inline-start: 84px; min-height: 36px; }
+/* Titelzeile: Tabs direkt auf dem Fenstermaterial, der aktive geht in die Leiste darunter über. */
+.titlebar { grid-row: 1; display: flex; align-items: flex-end; min-width: 0; }
+:root[data-os='macos'] .titlebar { padding-inline-start: 78px; }
+.titlebar .drag { flex: 1; align-self: stretch; min-width: 48px; }
+.tabs { display: flex; align-items: flex-end; min-width: 0; padding-inline-start: 8px; height: 100%; }
+.tab {
+  position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 220px; min-width: 96px;
+  height: 32px; padding-inline: 12px 4px; font: var(--win-type-caption); white-space: nowrap;
+  border-radius: 8px 8px 0 0; color: var(--win-text-fill-color-secondary);
+}
+.tab-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { background: var(--win-subtle-fill-color-secondary); }
+.tab[aria-selected='true'] { background: var(--surface-bar); color: var(--win-text-fill-color-primary); }
+/* Die nach außen gerundeten Füße des aktiven Tabs, wie in WinUI. */
+.tab[aria-selected='true']::before, .tab[aria-selected='true']::after {
+  content: ''; position: absolute; bottom: 0; width: 8px; height: 8px;
+}
+.tab[aria-selected='true']::before { left: -8px; background: radial-gradient(circle at 0 0, transparent 8px, var(--surface-bar) 8.5px); }
+.tab[aria-selected='true']::after { right: -8px; background: radial-gradient(circle at 100% 0, transparent 8px, var(--surface-bar) 8.5px); }
+.tab + .tab:not([aria-selected='true']) { box-shadow: -1px 0 0 -0px var(--win-divider-stroke-color-default); }
+.tab .icon-button { width: 24px; height: 24px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--win-text-fill-color-primary); }
+.new-tab { margin: 0 4px 2px; }
+.app-name { align-self: center; padding-inline: 4px 8px; font: var(--win-type-caption); }
+
+.caption { display: flex; align-self: flex-start; height: 32px; }
+.caption button {
+  width: 46px; border: 0; padding: 0; background: transparent; color: var(--win-text-fill-color-primary);
+  font: 10px 'Segoe Fluent Icons', 'Segoe MDL2 Assets';
+}
+.caption button:hover { background: var(--win-subtle-fill-color-secondary); }
+.caption button:active { background: var(--win-subtle-fill-color-tertiary); }
+.caption .close:hover { background: #c42b1c; color: #fff; }
+.caption .close:active { background: #c42b1ce6; color: #fff; }
+
+/* Befehlsleiste */
+.toolbar {
+  grid-row: 2; display: flex; align-items: center; gap: 2px; padding: 4px 8px; min-width: 0; overflow: hidden;
+  background: var(--surface-bar); border-bottom: 1px solid var(--win-divider-stroke-color-default);
+}
 .toolbar > * { flex-shrink: 0; }
-.toolbar .spacer { flex: 1; align-self: stretch; }
-.toolbar .separator { width: 1px; height: 20px; margin-inline: 4px; background: var(--win-divider-stroke-color-default); }
-.toolbar .ring { width: 18px; height: 18px; }
-.toolbar svg { vertical-align: -3px; }
-@media (max-width: 1100px) { .toolbar .label { display: none; } }
+.toolbar .spacer { flex: 1; }
+.toolbar .separator { width: 1px; height: 20px; margin-inline: 6px; background: var(--win-divider-stroke-color-default); }
+.toolbar .ring { width: 18px; height: 18px; margin-inline: 6px; }
+@media (max-width: 1000px) { .toolbar .label { display: none; } }
+.icon { display: inline-block; vertical-align: -3px; flex-shrink: 0; }
+.icon svg { width: 100%; height: 100%; fill: currentColor; }
 
-.notices { grid-row: 2; display: grid; gap: 4px; padding-inline: 8px; }
-.notices > * { margin-bottom: 4px; }
+.notices { grid-row: 3; display: grid; background: var(--surface-bar); }
+.notices > * { margin: 4px 8px; }
 
+/* Arbeitsfläche: keine Karten, nur eine durchgehende Ebene mit Trennlinien. */
 .workspace {
-  grid-row: 3; display: grid; min-height: 0; padding-inline: 8px;
+  grid-row: 4; display: grid; min-height: 0;
   grid-template-columns: minmax(160px, 230px) auto minmax(280px, 1fr) auto minmax(260px, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
-.workspace > win-grid-splitter { width: 8px; min-width: 8px; }
+.workspace > win-grid-splitter { width: 5px; min-width: 5px; margin-inline: -2px; z-index: 1; }
 
 .sidebar, .editor-pane, .preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.editor-pane, .preview, .problems {
-  background: var(--win-layer-fill-color-default);
-  border: 1px solid var(--win-card-stroke-color-default);
-  border-radius: var(--win-corner-radius-overlay);
-}
+.sidebar { background: var(--surface-side); border-inline-end: 1px solid var(--win-divider-stroke-color-default); }
+.editor-pane { background: var(--surface-editor); }
+.preview { background: var(--surface-bar); border-inline-start: 1px solid var(--win-divider-stroke-color-default); }
 
 .pane-head { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 12px; min-height: 28px; }
 .pane-title { flex: 1; font: var(--win-type-body-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -69,17 +122,10 @@ button:focus-visible, .tab:focus-visible { outline: 2px solid var(--win-text-fil
 
 .empty { margin: 8px 12px; color: var(--win-text-fill-color-secondary); list-style: none; }
 
-.tabs { display: flex; gap: 2px; padding: 4px 4px 0; overflow-x: auto; min-height: 36px; flex-shrink: 0; scrollbar-width: none; }
-.tab { display: flex; align-items: center; gap: 6px; padding-inline: 12px 4px; height: 32px; white-space: nowrap; border-radius: 8px 8px 0 0; color: var(--win-text-fill-color-secondary); }
-.tab:hover { background: var(--win-subtle-fill-color-secondary); }
-.tab[aria-selected='true'] { background: var(--win-solid-background-fill-color-tertiary); color: var(--win-text-fill-color-primary); }
-.tab .icon-button { width: 22px; height: 22px; }
-.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--win-accent-fill-color-default); }
-
-.editor { flex: 1; min-height: 0; background: var(--win-solid-background-fill-color-tertiary); user-select: text; }
+.editor { flex: 1; min-height: 0; padding-top: 4px; user-select: text; }
 .editor .cm-editor { height: 100%; }
 .editor .cm-editor.cm-focused { outline: none; }
-.editor .cm-scroller { font-family: 'Cascadia Code', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace; font-size: 13.5px; line-height: 1.55; }
+.editor .cm-scroller { font-family: 'Cascadia Mono', 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace; font-size: 13.5px; line-height: 1.55; }
 .editor .cm-content { cursor: text; caret-color: var(--win-text-fill-color-primary); }
 .editor .cm-cursor { border-left-color: var(--win-text-fill-color-primary); }
 .editor .cm-gutters { background: transparent; border: 0; color: var(--win-text-fill-color-tertiary); }
@@ -104,18 +150,20 @@ button:focus-visible, .tab:focus-visible { outline: 2px solid var(--win-text-fil
 .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 .zoom { font: var(--win-type-caption); min-width: 40px; text-align: center; }
-.pdf-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 8px 16px; }
+.pdf-scroll { position: relative; background: var(--surface-side); flex: 1; min-height: 0; overflow: auto; padding: 8px 16px; }
 .pdf-page { position: relative; width: max-content; margin: 0 auto 12px; box-shadow: var(--win-elevation-card); }
 .pdf-canvas { background: #fff; }
 .pdf-canvas canvas { display: block; width: 100%; height: 100%; }
 .sync-mark { position: absolute; pointer-events: none; border-radius: 3px; background: color-mix(in srgb, var(--win-accent-fill-color-default) 30%, transparent); animation: fade 1.6s ease forwards; }
 @keyframes fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 
-.problems { grid-row: 4; margin: 8px; overflow: hidden; }
-.problems-head { display: flex; align-items: center; gap: 4px; padding: 2px 4px; }
-.problems-head button { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+.problems { grid-row: 5; overflow: hidden; background: var(--surface-bar); border-top: 1px solid var(--win-divider-stroke-color-default); }
+.problems-head { display: flex; align-items: center; gap: 2px; padding: 0 8px; height: 30px; font: var(--win-type-caption); }
+.problems-head button { display: flex; align-items: center; gap: 8px; padding: 3px 8px; font: var(--win-type-caption); }
 .problems-head button[aria-pressed='true'] { background: var(--win-subtle-fill-color-secondary); }
-.status { margin-inline-start: auto; padding-inline: 8px; font: var(--win-type-caption); color: var(--win-text-fill-color-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.status { margin-inline-start: auto; padding-inline: 8px; color: var(--win-text-fill-color-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-info { display: flex; white-space: nowrap; color: var(--win-text-fill-color-secondary); }
+.file-info > span { padding-inline: 12px; border-inline-start: 1px solid var(--win-divider-stroke-color-default); }
 .count { font: var(--win-type-caption); }
 .count.error { color: var(--win-system-fill-color-critical); }
 .count.warning { color: var(--win-system-fill-color-caution); }

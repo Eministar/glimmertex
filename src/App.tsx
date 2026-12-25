@@ -15,6 +15,7 @@ import { PdfView, type Highlight } from './PdfView';
 import { Problems } from './Problems';
 import { ACCENTS, savedTheme, setAccent, setTheme, store, stored, type Theme } from './settings';
 import { Sidebar } from './Sidebar';
+import { TitleBar } from './TitleBar';
 import { useDocuments } from './useDocuments';
 
 const ENGINES = [['pdflatex', 'pdfLaTeX'], ['xelatex', 'XeLaTeX'], ['lualatex', 'LuaLaTeX']] as const;
@@ -318,7 +319,9 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="toolbar" data-tauri-drag-region>
+      <TitleBar platform={system?.platform} tabs={tabs} active={active} canAdd={!!project}
+        onShow={documents.show} onClose={(path) => documents.close(path).catch(report)} onAdd={() => void newFile()} />
+      <div className="toolbar">
         <DropDownButton title="Öffnen oder neu anlegen">
           <Icon name="open" /> <span className="label">Öffnen</span>
           <MenuFlyout slot="flyout" label="Öffnen">
@@ -331,24 +334,6 @@ export function App() {
           </MenuFlyout>
         </DropDownButton>
         <Button appearance="subtle" title={`Speichern (${mod}S)`} aria-label="Speichern" disabled={noEditor} onClick={save}><Icon name="save" /></Button>
-        <span className="separator" />
-        {compiling ? (
-          <Button onClick={() => void api.cancelCompile()}><Icon name="stop" /> <span className="label">Abbrechen</span></Button>
-        ) : (
-          <Button appearance="accent" title={`Kompilieren (${mod}Enter)`} disabled={!project} onClick={() => void compile()}>
-            <Icon name="play" /> <span className="label">Kompilieren</span>
-          </Button>
-        )}
-        <DropDownButton title="TeX-Programm">
-          {ENGINES.find(([id]) => id === engine)?.[1]}
-          <MenuFlyout slot="flyout" label="TeX-Programm">
-            {ENGINES.map(([id, label]) => (
-              <MenuFlyoutItem key={id} type="radio" group="engine" checked={engine === id}
-                onClick={() => { setEngine(id); store('engine', id); }}>{label}</MenuFlyoutItem>
-            ))}
-          </MenuFlyout>
-        </DropDownButton>
-        {compiling && <ProgressRing className="ring" />}
         <span className="separator" />
         <Button appearance="subtle" title={`Fett (${mod}B)`} aria-label="Fett" disabled={noEditor} onClick={around('\\textbf{', '}')}><Icon name="bold" /></Button>
         <Button appearance="subtle" title={`Kursiv (${mod}I)`} aria-label="Kursiv" disabled={noEditor} onClick={around('\\textit{', '}')}><Icon name="italic" /></Button>
@@ -380,8 +365,25 @@ export function App() {
             <MenuFlyoutItem onClick={around('\\label{', '}')}>Sprungmarke</MenuFlyoutItem>
             <MenuFlyoutItem onClick={around('\\footnote{', '}')}>Fußnote</MenuFlyoutItem>
           </MenuFlyout>
-        <Button appearance="subtle" title="Suchen und Ersetzen" disabled={noEditor} onClick={documents.openSearch}><span className="label">Suchen</span></Button>
-        <span className="spacer" data-tauri-drag-region />
+        <Button appearance="subtle" title="Suchen und Ersetzen" disabled={noEditor} onClick={documents.openSearch}><Icon name="search" /> <span className="label">Suchen</span></Button>
+        <span className="spacer" />
+        {compiling && <ProgressRing className="ring" />}
+        {compiling ? (
+          <Button onClick={() => void api.cancelCompile()}><Icon name="stop" /> <span className="label">Abbrechen</span></Button>
+        ) : (
+          <Button appearance="accent" title={`Kompilieren (${mod}Enter)`} disabled={!project} onClick={() => void compile()}>
+            <Icon name="play" /> <span className="label">Kompilieren</span>
+          </Button>
+        )}
+        <DropDownButton title="TeX-Programm">
+          {ENGINES.find(([id]) => id === engine)?.[1]}
+          <MenuFlyout slot="flyout" label="TeX-Programm">
+            {ENGINES.map(([id, label]) => (
+              <MenuFlyoutItem key={id} type="radio" group="engine" checked={engine === id}
+                onClick={() => { setEngine(id); store('engine', id); }}>{label}</MenuFlyoutItem>
+            ))}
+          </MenuFlyout>
+        </DropDownButton>
         <Button appearance="subtle" title={`Stelle im PDF zeigen (${mod}Alt+J)`} aria-label="Im PDF zeigen" disabled={noEditor || !pdf.path || !tex?.synctex} onClick={showInPdf}><Icon name="sync" /></Button>
         <Button id="menu-settings" appearance="subtle" title="Einstellungen" aria-label="Einstellungen"><Icon name="settings" /></Button>
         <MenuFlyout anchor="menu-settings" placement="bottom-end" label="Einstellungen">
@@ -407,7 +409,7 @@ export function App() {
               {tex?.distribution ?? 'Keine TeX-Distribution gefunden'}
             </MenuFlyoutItem>
           </MenuFlyout>
-      </header>
+      </div>
 
       <div className="notices">
         {tex && !tex.ready && (
@@ -421,23 +423,8 @@ export function App() {
       <main className="workspace">
         <Sidebar name={project?.name ?? null} tree={project?.tree ?? []} active={active} main={structure.main}
           headings={structure.headings} onOpen={openFile} onNewFile={() => void newFile()} />
-        <GridSplitter aria-label="Breite der Seitenleiste" />
+        <GridSplitter aria-label="Breite der Seitenleiste" thumbVisible={false} />
         <section className="editor-pane">
-          <div className="tabs" role="tablist">
-            {tabs.map((tab) => (
-              <div key={tab.path} className="tab" role="tab" aria-selected={tab.path === active} title={tab.path} tabIndex={0}
-                onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) documents.show(tab.path); }}
-                onMouseDown={(e) => { if (e.button === 0) documents.show(tab.path); }}
-                onAuxClick={(e) => { if (e.button === 1) documents.close(tab.path).catch(report); }}>
-                <span>{basename(tab.path)}</span>
-                {tab.dirty && <span className="dot" title="Wird gespeichert" />}
-                <button className="icon-button" aria-label={`${basename(tab.path)} schließen`}
-                  onMouseDown={(e) => e.stopPropagation()} onClick={() => documents.close(tab.path).catch(report)}>
-                  <Icon name="close" size={12} />
-                </button>
-              </div>
-            ))}
-          </div>
           <div className="editor" ref={documents.attach} hidden={!active} />
           {!active && (
             <div className="welcome">
@@ -453,13 +440,21 @@ export function App() {
             </div>
           )}
         </section>
-        <GridSplitter aria-label="Breite der Vorschau" />
+        <GridSplitter aria-label="Breite der Vorschau" thumbVisible={false} />
         <PdfView path={pdf.path} version={pdf.version} highlight={highlight} canExport={!!pdf.path}
           onExport={() => void exportPdf()} onSource={showSource} onError={report} />
       </main>
 
       <Problems diagnostics={diagnostics} log={log} status={status} open={panel.open} view={panel.view}
-        onToggle={(open) => setPanel((p) => ({ ...p, open }))} onView={(v) => setPanel((p) => ({ ...p, view: v }))} onJump={jump} />
+        onToggle={(open) => setPanel((p) => ({ ...p, open }))} onView={(v) => setPanel((p) => ({ ...p, view: v }))} onJump={jump}>
+        {active && (
+          <>
+            <span>Zeile {documents.cursor.line}, Spalte {documents.cursor.column}</span>
+            <span>{tabs.find((t) => t.path === active)?.crlf ? 'Windows (CRLF)' : 'Unix (LF)'}</span>
+            <span>{tabs.find((t) => t.path === active)?.bom ? 'UTF-8 mit BOM' : 'UTF-8'}</span>
+          </>
+        )}
+      </Problems>
 
       <ContentDialog ref={dialog} heading={question?.heading ?? ''} primaryButtonText={question?.primary ?? ''}
         secondaryButtonText={question?.secondary ?? ''}

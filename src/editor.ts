@@ -112,7 +112,8 @@ const GERMAN = {
   'replaced match on line $': 'Treffer in Zeile $ ersetzt', 'replaced $ matches': '$ Treffer ersetzt',
 };
 
-export function createState(doc: string, symbols: () => Symbols, onChange: () => void): EditorState {
+export function createState(doc: string, symbols: () => Symbols, onChange: () => void,
+  onCursor: (line: number, column: number) => void): EditorState {
   const extensions: Extension[] = [
     lineNumbers(),
     highlightActiveLineGutter(),
@@ -141,7 +142,14 @@ export function createState(doc: string, symbols: () => Symbols, onChange: () =>
       ...defaultKeymap,
       indentWithTab,
     ]),
-    EditorView.updateListener.of((update) => { if (update.docChanged) onChange(); }),
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) onChange();
+      if (update.docChanged || update.selectionSet) {
+        const head = update.state.selection.main.head;
+        const line = update.state.doc.lineAt(head);
+        onCursor(line.number, head - line.from + 1);
+      }
+    }),
   ];
   return EditorState.create({ doc, extensions });
 }
