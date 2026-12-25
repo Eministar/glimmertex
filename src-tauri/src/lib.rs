@@ -175,6 +175,8 @@ async fn write_file(
 async fn create_file(state: State<'_, AppState>, name: String) -> Result<String, String> {
     let root = root(&state)?;
     let path = project::inside(&root, &root.join(name.trim()))?;
+    // "kapitel/a.tex" unter Windows mit "\" schreiben, wie im Dateibaum.
+    let path: PathBuf = path.components().collect();
     blocking(move || {
         if path.exists() {
             return Err("Die Datei gibt es schon.".into());

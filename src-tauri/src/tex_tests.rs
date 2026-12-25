@@ -78,7 +78,7 @@ fn error_points_to_line_in_included_file() {
         "\\documentclass{article}\n\\begin{document}\n\\include{kapitel/eins}\n\\ref{nix}\n\\end{document}\n",
     )
     .unwrap();
-    let chapter = dir.path().join("kapitel/eins.tex");
+    let chapter = dir.path().join("kapitel").join("eins.tex");
     fs::write(&chapter, "Text (mit Klammer)\n\n\\gibtsnicht\n").unwrap();
 
     let result = build(&dir, "pdflatex");

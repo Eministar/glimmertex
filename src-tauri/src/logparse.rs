@@ -295,6 +295,11 @@ pub fn dedupe(list: Vec<Diagnostic>) -> Vec<Diagnostic> {
 mod tests {
     use super::*;
 
+    /// Als Pfad vergleichen: Windows schreibt "\\" statt "/".
+    fn path(d: &Diagnostic) -> Option<&Path> {
+        d.file.as_deref().map(Path::new)
+    }
+
     #[test]
     fn errors_warnings_and_boxes() {
         let log = "\
@@ -319,14 +324,14 @@ Package hyperref Warning: Token not allowed in a PDF string (Unicode):
         let found = parse_tex(log, Path::new("/p"), "main.tex");
         assert_eq!(found.len(), 4, "{found:#?}");
         assert_eq!(found[0].severity, "error");
-        assert_eq!(found[0].file.as_deref(), Some("/p/kapitel/eins.tex"));
+        assert_eq!(path(&found[0]), Some(Path::new("/p/kapitel/eins.tex")));
         assert_eq!(found[0].line, Some(3));
         assert_eq!(found[0].message, "Unbekannter Befehl: \\gibtsnicht");
         assert_eq!(found[1].line, Some(7));
-        assert_eq!(found[1].file.as_deref(), Some("/p/kapitel/eins.tex"));
+        assert_eq!(path(&found[1]), Some(Path::new("/p/kapitel/eins.tex")));
         assert_eq!(found[2].severity, "box");
         assert_eq!(found[2].line, Some(9));
-        assert_eq!(found[3].file.as_deref(), Some("/p/main.tex"));
+        assert_eq!(path(&found[3]), Some(Path::new("/p/main.tex")));
         assert_eq!(found[3].line, Some(20));
     }
 
@@ -355,7 +360,7 @@ l.1 \\gibtsnicht
         let found = parse_blg(bibtex, Path::new("/p"));
         assert_eq!(found.len(), 2);
         assert_eq!(found[1].line, Some(4));
-        assert_eq!(found[1].file.as_deref(), Some("/p/lit.bib"));
+        assert_eq!(path(&found[1]), Some(Path::new("/p/lit.bib")));
         let biber = "[1] Biber.pm:1> WARN - I didn't find a database entry for 'y' (section 0)\n";
         assert_eq!(parse_blg(biber, Path::new("/p"))[0].severity, "warning");
     }
