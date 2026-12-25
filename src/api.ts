@@ -40,6 +40,8 @@ export const api = {
   syncInverse: (pdf: string, page: number, x: number, y: number) =>
     invoke<{ file: string; line: number }>('synctex_inverse', { pdf, page, x, y }),
   systemInfo: () => invoke<SystemInfo>('system_info'),
+  checkUpdate: () => invoke<{ version: string; current: string } | null>('check_update'),
+  installUpdate: () => invoke<void>('install_update'),
   setWindowTheme: (theme: string) => invoke<void>('set_window_theme', { theme }),
 };
 

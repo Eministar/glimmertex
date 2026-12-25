@@ -40,6 +40,9 @@ export function App() {
   const [shellEscape, setShellEscape] = useState(false);
   const [theme, setThemeState] = useState<Theme>(savedTheme);
   const [accent, setAccentState] = useState(() => stored('accent', 'system'));
+  const [autoUpdate, setAutoUpdate] = useState(() => stored('update', 'on') === 'on');
+  const [update, setUpdate] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
   const [compiling, setCompiling] = useState(false);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [log, setLog] = useState('');
@@ -212,6 +215,28 @@ export function App() {
     }
   };
 
+  /** `manual`: auch "nichts Neues" und Fehler melden. */
+  const checkUpdate = async (manual: boolean) => {
+    try {
+      const found = await api.checkUpdate();
+      setUpdate(found?.version ?? null);
+      if (manual && !found) setStatus('GlimmerTeX ist aktuell');
+    } catch (e) {
+      if (manual) report(e);
+    }
+  };
+
+  const installUpdate = async () => {
+    setInstalling(true);
+    try {
+      await documents.saveAll();
+      await api.installUpdate();
+    } catch (e) {
+      report(e);
+      setInstalling(false);
+    }
+  };
+
   const toggleShellEscape = async () => {
     if (shellEscape) { setShellEscape(false); return; }
     setShellEscape(await ask({
@@ -235,6 +260,7 @@ export function App() {
     }).catch(report);
     setTheme(savedTheme());
     api.detectTex().then(setTex).catch(report);
+    if (stored('update', 'on') === 'on') void checkUpdate(false);
     void actions.current.switchProject(api.openInitial);
 
     const command = (id: string) => {
@@ -405,6 +431,11 @@ export function App() {
             </MenuFlyoutItem>
             <MenuFlyoutItem type="toggle" checked={shellEscape} onClick={() => void toggleShellEscape()}>Shell Escape erlauben</MenuFlyoutItem>
             <MenuFlyoutSeparator />
+            <MenuFlyoutItem type="toggle" checked={autoUpdate} onClick={() => { setAutoUpdate(!autoUpdate); store('update', autoUpdate ? 'off' : 'on'); }}>
+              Beim Start nach Updates suchen
+            </MenuFlyoutItem>
+            <MenuFlyoutItem onClick={() => void checkUpdate(true)}>Jetzt nach Updates suchen</MenuFlyoutItem>
+            <MenuFlyoutSeparator />
             <MenuFlyoutItem disabled>
               {tex?.distribution ?? 'Keine TeX-Distribution gefunden'}
             </MenuFlyoutItem>
@@ -415,6 +446,13 @@ export function App() {
         {tex && !tex.ready && (
           <InfoBar open severity="warning" heading="Kompilieren ist noch nicht möglich" message={tex.problem ?? ''} closable={false}>
             <Button slot="action" onClick={() => api.detectTex().then(setTex).catch(report)}>Erneut suchen</Button>
+          </InfoBar>
+        )}
+        {update && (
+          <InfoBar open heading={`GlimmerTeX ${update} ist da`} message="Deine Dateien werden vorher gespeichert; danach startet die App neu." onClosed={() => setUpdate(null)}>
+            <Button slot="action" appearance="accent" disabled={installing} onClick={() => void installUpdate()}>
+              {installing ? 'Wird installiert …' : 'Installieren'}
+            </Button>
           </InfoBar>
         )}
         {error && <InfoBar key={error} open severity="error" heading="Fehler" message={error} onClosed={() => setError(null)} />}

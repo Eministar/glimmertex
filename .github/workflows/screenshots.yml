@@ -1,9 +1,8 @@
 name: Bildschirmfotos
 
 # Startet die echte App auf Windows und macOS und fotografiert den Bildschirm.
+# Nur von Hand, damit keine Actions-Minuten ungewollt verbraucht werden.
 on:
-  push:
-    branches: ['claude/**']
   workflow_dispatch:
 
 permissions:

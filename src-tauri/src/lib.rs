@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, State, Theme, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::UpdaterExt;
 
 #[derive(Default)]
 struct AppState {
@@ -90,6 +91,24 @@ fn load(state: &AppState, path: &Path) -> Result<ProjectInfo, String> {
     })
 }
 
+/// Liegt in Rust, damit die Oberfläche keine beliebigen Pfade öffnen kann.
+fn last_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_config_dir().ok()?.join("zuletzt.txt"))
+}
+
+fn remember(app: &tauri::AppHandle, path: &Path) {
+    let Some(file) = last_file(app) else { return };
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(file, path.to_string_lossy().as_bytes());
+}
+
+fn last_opened(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(last_file(app)?).ok()?;
+    Some(PathBuf::from(text)).filter(|p| p.exists())
+}
+
 #[tauri::command]
 async fn open_dialog(app: tauri::AppHandle, folder: bool) -> Result<Option<ProjectInfo>, String> {
     blocking(move || {
@@ -104,7 +123,9 @@ async fn open_dialog(app: tauri::AppHandle, folder: bool) -> Result<Option<Proje
         match picked {
             Some(p) => {
                 let p = p.into_path().map_err(|e| e.to_string())?;
-                load(&app.state(), &p).map(Some)
+                let info = load(&app.state(), &p)?;
+                remember(&app, &p);
+                Ok(Some(info))
             }
             None => Ok(None),
         }
@@ -117,7 +138,15 @@ async fn open_initial(app: tauri::AppHandle) -> Result<Option<ProjectInfo>, Stri
     blocking(move || {
         let state = app.state::<AppState>();
         let pending = state.pending.lock().map_err(|e| e.to_string())?.take();
-        pending.map(|p| load(&state, &p)).transpose()
+        match pending {
+            Some(path) => {
+                let info = load(&state, &path)?;
+                remember(&app, &path);
+                Ok(Some(info))
+            }
+            // Sonst das zuletzt geöffnete Projekt, falls es noch da ist.
+            None => Ok(last_opened(&app).and_then(|p| load(&state, &p).ok())),
+        }
     })
     .await
 }
@@ -138,7 +167,9 @@ async fn new_from_template(
         };
         let dir = dir.into_path().map_err(|e| e.to_string())?;
         templates::create(&template, &dir)?;
-        load(&app.state(), &dir.join("main.tex")).map(Some)
+        let info = load(&app.state(), &dir.join("main.tex"))?;
+        remember(&app, &dir);
+        Ok(Some(info))
     })
     .await
 }
@@ -330,6 +361,37 @@ async fn synctex_inverse(
     blocking(move || tex::inverse(&pdf, page, x, y)).await
 }
 
+#[derive(Serialize)]
+struct UpdateInfo {
+    version: String,
+    current: String,
+}
+
+async fn find_update(app: &tauri::AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    let fail = |e| format!("Updates sind gerade nicht erreichbar: {e}");
+    app.updater().map_err(fail)?.check().await.map_err(fail)
+}
+
+/// Fragt die GitHub-Releases ab. Es werden keine Daten über den Nutzer gesendet.
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    Ok(find_update(&app).await?.map(|u| UpdateInfo {
+        version: u.version.clone(),
+        current: u.current_version.clone(),
+    }))
+}
+
+/// Lädt, prüft die Signatur, installiert und startet neu.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let update = find_update(&app).await?.ok_or("Kein Update vorhanden.")?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("Update fehlgeschlagen: {e}"))?;
+    app.restart()
+}
+
 #[tauri::command]
 async fn system_info(state: State<'_, AppState>) -> Result<SystemInfo, String> {
     let material = state.material.load(Ordering::SeqCst);
@@ -364,7 +426,34 @@ pub fn run() {
         .filter(|p| p.exists());
 
     let builder = tauri::Builder::default()
+        // Muss das erste Plugin sein: ein zweiter Start reicht seine Datei an das offene Fenster.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            use tauri::Emitter;
+            if let Some(path) = args.get(1).map(|a| Path::new(&cwd).join(a)) {
+                if path.exists() {
+                    if let Ok(mut pending) = app.state::<AppState>().pending.lock() {
+                        *pending = Some(path);
+                    }
+                    let _ = app.emit("open-pending", ());
+                }
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(
+            // Nur Größe und Lage merken; Rahmen und Sichtbarkeit bestimmt die Konfiguration.
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             pending: Mutex::new(initial),
             ..AppState::default()
@@ -395,7 +484,9 @@ pub fn run() {
             synctex_forward,
             synctex_inverse,
             system_info,
-            set_window_theme
+            set_window_theme,
+            check_update,
+            install_update
         ]);
 
     #[cfg(target_os = "macos")]

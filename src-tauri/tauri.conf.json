@@ -28,7 +28,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "dmg", "app"],
+    "targets": [
+      "nsis",
+      "dmg",
+      "app"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -39,9 +43,37 @@
     "category": "Productivity",
     "shortDescription": "Einfacher, schneller LaTeX-Editor",
     "fileAssociations": [
-      { "ext": ["tex"], "name": "LaTeX-Datei", "role": "Editor" }
+      {
+        "ext": [
+          "tex"
+        ],
+        "name": "LaTeX-Datei",
+        "role": "Editor"
+      }
     ],
-    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "12.0" },
-    "windows": { "nsis": { "languages": ["German", "English"], "installMode": "currentUser" } }
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "12.0"
+    },
+    "windows": {
+      "nsis": {
+        "languages": [
+          "German",
+          "English"
+        ],
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZEQUU5OUU1N0EyN0ZDOTgKUldTWS9DZDY1Wm11YmJGTVl6SERrTTY1dHcxbHp5MEw0R2pSdlg3Vm1hRS9UdHhOaUdxYzlYNmsK",
+      "endpoints": [
+        "https://github.com/Eministar/glimmertex/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

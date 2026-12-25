@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:windows": "tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --config '{\"bundle\":{\"createUpdaterArtifacts\":true}}'"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

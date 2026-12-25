@@ -60,7 +60,20 @@ Der Ende-zu-Ende-Test (`scripts/e2e.mjs`) läuft nur unter Linux; die Schritte s
 Die Logik liegt in Rust (`src-tauri/src`), die Oberfläche in React (`src`). Die Bedienelemente stammen aus
 [WinOnWeb](https://github.com/winuihub/winonweb) (MIT, noch Beta, Version fest eingestellt).
 
+## Updates
+
+Beim Start fragt die App die GitHub-Releases nach einer neueren Version (abschaltbar unter Einstellungen).
+Installiert wird erst nach Klick, und nur, wenn die Signatur passt. Das funktioniert nur, wenn das Repository
+öffentlich ist. Der private Signaturschlüssel gehört **nicht** ins Repository; ohne ihn lassen sich keine
+Updates mehr veröffentlichen. Für GitHub Actions heißt das Secret `TAURI_SIGNING_PRIVATE_KEY`.
+
+Für ein Release: Version in `tauri.conf.json`, `package.json` und `Cargo.toml` erhöhen. `latest.json`
+erzeugt `node scripts/latest-json.mjs <Ordner mit den Dateien> v<Version>`.
+
 ## Installer bauen
+
+Windows lässt sich auch unter Linux bauen (`cargo-xwin`, `nsis`, `lld`, `llvm`):
+`npm run build:windows` mit gesetztem `TAURI_SIGNING_PRIVATE_KEY`. Für macOS braucht es einen Mac.
 
 Jeder Push auf `main` baut nach den Tests `.exe` und `.dmg` als Artefakte.
 Ein Tag wie `v0.1.0` legt zusätzlich einen Release-Entwurf an.
