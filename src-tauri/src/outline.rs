@@ -131,7 +131,10 @@ pub fn symbols(project_root: &Path) -> Symbols {
         let Ok(content) = fs::read_to_string(&file) else {
             continue;
         };
-        if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("bib")) {
+        if file
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("bib"))
+        {
             for line in content.lines() {
                 let line = line.trim_start();
                 let Some(entry) = line.strip_prefix('@') else {

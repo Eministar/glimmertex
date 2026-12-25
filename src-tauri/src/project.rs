@@ -29,8 +29,20 @@ pub struct FileContent {
 /// Hilfsdateien von TeX werden im Baum nicht angezeigt.
 fn is_noise(name: &str) -> bool {
     const SUFFIXES: [&str; 14] = [
-        ".aux", ".bbl", ".bcf", ".blg", ".fdb_latexmk", ".fls", ".lof", ".lot", ".out", ".toc",
-        ".synctex.gz", ".run.xml", ".xdv", ".nav",
+        ".aux",
+        ".bbl",
+        ".bcf",
+        ".blg",
+        ".fdb_latexmk",
+        ".fls",
+        ".lof",
+        ".lot",
+        ".out",
+        ".toc",
+        ".synctex.gz",
+        ".run.xml",
+        ".xdv",
+        ".nav",
     ];
     name.starts_with('.')
         || name == "node_modules"

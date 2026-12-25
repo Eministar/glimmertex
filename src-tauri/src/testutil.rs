@@ -9,10 +9,8 @@ pub struct TempDir(PathBuf);
 impl TempDir {
     pub fn new(name: &str) -> Self {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!(
-            "glimmertex-{name}-{}-{n}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("glimmertex-{name}-{}-{n}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
         TempDir(dunce::canonicalize(path).unwrap())
     }

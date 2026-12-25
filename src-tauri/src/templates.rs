@@ -9,7 +9,10 @@ fn files(id: &str) -> Option<Files> {
     Some(match id {
         "artikel" => &[("main.tex", include_str!("../templates/artikel/main.tex"))],
         "seminararbeit" => &[
-            ("main.tex", include_str!("../templates/seminararbeit/main.tex")),
+            (
+                "main.tex",
+                include_str!("../templates/seminararbeit/main.tex"),
+            ),
             (
                 "literatur.bib",
                 include_str!("../templates/seminararbeit/literatur.bib"),

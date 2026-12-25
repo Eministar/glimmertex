@@ -9,7 +9,7 @@ export interface Symbols { labels: string[]; citations: string[] }
 export interface Structure { main: string | null; pdf: string | null; headings: Heading[]; symbols: Symbols }
 export interface TexInfo {
   ready: boolean; distribution: string | null; engines: string[];
-  biber: boolean; synctex: boolean; problem: string | null;
+  biber: boolean; synctex: boolean; problem: string | null; installable: boolean; managed: boolean;
 }
 export interface Diagnostic { severity: 'error' | 'warning' | 'box'; file: string | null; line: number | null; message: string }
 export interface CompileResult {
@@ -30,6 +30,8 @@ export const api = {
   createFile: (name: string) => invoke<string>('create_file', { name }),
   structure: (active: string | null) => invoke<Structure>('structure', { active }),
   detectTex: () => invoke<TexInfo>('detect_tex'),
+  installTex: (files: string[]) => invoke<void>('install_tex', { files }),
+  cancelInstall: () => invoke<void>('cancel_install'),
   compile: (active: string | null, engine: string, shellEscape: boolean) =>
     invoke<CompileResult>('compile', { active, engine, shellEscape }),
   cancelCompile: () => invoke<void>('cancel_compile'),

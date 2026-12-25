@@ -1,5 +1,6 @@
 //! GlimmerTeX: die gesamte Logik; die Oberfläche ruft nur diese Befehle auf.
 
+mod install;
 mod logparse;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -7,9 +8,9 @@ mod outline;
 mod project;
 mod system;
 mod templates;
-mod tex;
 #[cfg(test)]
 mod testutil;
+mod tex;
 #[cfg(test)]
 mod tex_tests;
 
@@ -26,6 +27,8 @@ struct AppState {
     root: Mutex<Option<PathBuf>>,
     compiling: AtomicBool,
     cancel: Arc<AtomicBool>,
+    installing: AtomicBool,
+    cancel_install: AtomicBool,
     /// Datei aus der Kommandozeile oder vom Doppelklick.
     pending: Mutex<Option<PathBuf>>,
     material: AtomicBool,
@@ -266,6 +269,36 @@ async fn detect_tex() -> Result<tex::TexInfo, String> {
     blocking(|| Ok(tex::detect())).await
 }
 
+/// Installiert TeX (ohne `files`) oder die Pakete zu fehlenden Dateien.
+/// Fortschritt kommt als Ereignis "tex-progress".
+#[tauri::command]
+async fn install_tex(app: tauri::AppHandle, files: Vec<String>) -> Result<(), String> {
+    blocking(move || {
+        use tauri::Emitter;
+        let state = app.state::<AppState>();
+        if state.installing.swap(true, Ordering::SeqCst) {
+            return Err("Es läuft bereits eine Installation.".into());
+        }
+        state.cancel_install.store(false, Ordering::SeqCst);
+        let progress = |line: &str| {
+            let _ = app.emit("tex-progress", line);
+        };
+        let result = if files.is_empty() {
+            install::install(&state.cancel_install, &progress)
+        } else {
+            install::install_files(&files, &state.cancel_install, &progress)
+        };
+        state.installing.store(false, Ordering::SeqCst);
+        result
+    })
+    .await
+}
+
+#[tauri::command]
+fn cancel_install(state: State<'_, AppState>) {
+    state.cancel_install.store(true, Ordering::SeqCst);
+}
+
 #[tauri::command]
 async fn compile(
     app: tauri::AppHandle,
@@ -367,7 +400,9 @@ struct UpdateInfo {
     current: String,
 }
 
-async fn find_update(app: &tauri::AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+async fn find_update(
+    app: &tauri::AppHandle,
+) -> Result<Option<tauri_plugin_updater::Update>, String> {
     let fail = |e| format!("Updates sind gerade nicht erreichbar: {e}");
     app.updater().map_err(fail)?.check().await.map_err(fail)
 }
@@ -477,6 +512,8 @@ pub fn run() {
             create_file,
             structure,
             detect_tex,
+            install_tex,
+            cancel_install,
             compile,
             cancel_compile,
             read_pdf,

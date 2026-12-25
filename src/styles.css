@@ -84,6 +84,7 @@ body { cursor: default; user-select: none; }
 
 .notices { grid-row: 3; display: grid; background: var(--surface-bar); }
 .notices > * { margin: 4px 8px; }
+.install-progress { display: block; margin-block-start: 6px; }
 
 /* Arbeitsfläche: keine Karten, nur eine durchgehende Ebene mit Trennlinien. */
 .workspace {

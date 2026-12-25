@@ -14,7 +14,8 @@ Ein einfacher, schneller LaTeX-Editor für Windows 11 und macOS. Kostenlos und l
 
 ## Voraussetzung
 
-Eine TeX-Distribution: [MacTeX](https://tug.org/mactex/), [MiKTeX](https://miktex.org/download) oder [TeX Live](https://tug.org/texlive/).
+Ohne TeX richtet GlimmerTeX auf Wunsch selbst [TinyTeX](https://yihui.org/tinytex/) ein und lädt fehlende Pakete nach.
+Wer schon eine Distribution hat oder eine vollständige möchte: [MacTeX](https://tug.org/mactex/), [MiKTeX](https://miktex.org/download) oder [TeX Live](https://tug.org/texlive/).
 MiKTeX braucht für `latexmk` zusätzlich [Strawberry Perl](https://strawberryperl.com).
 
 ## Installieren

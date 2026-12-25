@@ -4,9 +4,8 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Wry};
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let item = |id: &str, text: &str, accel: &str| {
-        MenuItem::with_id(app, id, text, true, Some(accel))
-    };
+    let item =
+        |id: &str, text: &str, accel: &str| MenuItem::with_id(app, id, text, true, Some(accel));
     let name = Submenu::with_items(
         app,
         "GlimmerTeX",

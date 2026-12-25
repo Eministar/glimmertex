@@ -42,6 +42,30 @@ jobs:
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored
 
+  # Ein-Klick-Installation von TeX auf Rechnern ohne TeX.
+  tex-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml installs_tinytex -- --include-ignored --nocapture
+        env:
+          GLIMMERTEX_TEST_INSTALL: 1
+
   # Die fertige App bedienen: Öffnen, Kompilieren, Fehleranzeige.
   e2e:
     runs-on: ubuntu-24.04
@@ -72,7 +96,7 @@ jobs:
           if-no-files-found: ignore
 
   installer:
-    needs: [test, e2e]
+    needs: [test, e2e, tex-install]
     strategy:
       fail-fast: false
       matrix:

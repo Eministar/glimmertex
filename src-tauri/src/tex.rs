@@ -66,6 +66,8 @@ fn search_dirs() -> Vec<PathBuf> {
         dirs.push("/usr/bin".into());
         add_years(PathBuf::from("/usr/local/texlive"), "bin", &mut dirs);
     }
+    // Zuletzt: das von GlimmerTeX installierte TinyTeX.
+    dirs.extend(crate::install::bin_dir());
     dirs
 }
 
@@ -82,7 +84,7 @@ pub fn find_tool(name: &str) -> Option<PathBuf> {
 }
 
 /// PATH für TeX-Prozesse: der Ordner des Werkzeugs steht vorne.
-fn path_with(tool: &Path) -> OsString {
+pub fn path_with(tool: &Path) -> OsString {
     let mut dirs: Vec<PathBuf> = tool.parent().map(Path::to_path_buf).into_iter().collect();
     if let Some(path) = env::var_os("PATH") {
         dirs.extend(env::split_paths(&path));
@@ -100,6 +102,10 @@ pub struct TexInfo {
     pub synctex: bool,
     /// Verständliche Erklärung, falls nicht übersetzt werden kann.
     pub problem: Option<String>,
+    /// Die App kann das Problem selbst lösen (TinyTeX installieren).
+    pub installable: bool,
+    /// Fehlende Pakete lassen sich nachinstallieren.
+    pub managed: bool,
 }
 
 pub fn detect() -> TexInfo {
@@ -129,7 +135,9 @@ pub fn detect() -> TexInfo {
     };
 
     let problem = if engines.is_empty() {
-        Some(format!("Es wurde keine TeX-Distribution gefunden. {install}"))
+        Some(format!(
+            "Es wurde keine TeX-Distribution gefunden. {install}"
+        ))
     } else if let Some(latexmk) = &latexmk {
         // MiKTeX bringt latexmk mit, braucht dafür aber zusätzlich Perl.
         match command(latexmk)
@@ -153,8 +161,16 @@ pub fn detect() -> TexInfo {
         )
     };
 
+    let managed = latexmk
+        .as_ref()
+        .zip(crate::install::bin_dir())
+        .is_some_and(|(tool, bin)| tool.starts_with(bin));
     TexInfo {
         ready: problem.is_none(),
+        // Ohne jedes TeX, oder eine eigene Installation blieb unvollständig.
+        installable: engines.is_empty()
+            || (problem.is_some() && crate::install::bin_dir().is_some()),
+        managed,
         latexmk: latexmk.map(|p| p.to_string_lossy().into_owned()),
         distribution,
         engines,
@@ -168,7 +184,9 @@ pub fn detect() -> TexInfo {
 fn magic(content: &str, key: &str) -> Option<String> {
     content.lines().take(20).find_map(|line| {
         let rest = line.trim().strip_prefix('%')?.trim();
-        let rest = rest.strip_prefix("!TeX").or_else(|| rest.strip_prefix("!TEX"))?;
+        let rest = rest
+            .strip_prefix("!TeX")
+            .or_else(|| rest.strip_prefix("!TEX"))?;
         let (k, v) = rest.split_once('=')?;
         let k = k.trim().to_ascii_lowercase();
         (k == key || k == format!("ts-{key}")).then(|| v.trim().to_string())
@@ -228,7 +246,7 @@ pub struct CompileResult {
     pub log: String,
 }
 
-fn kill_tree(child: &mut Child) {
+pub fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     unsafe {
         // Der Prozess führt seine eigene Gruppe an (siehe process_group unten).
@@ -429,7 +447,8 @@ fn field<'a>(output: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn run_synctex(args: &[&str], dir: &Path) -> Result<String, String> {
-    let tool = find_tool("synctex").ok_or("synctex wurde in der TeX-Distribution nicht gefunden.")?;
+    let tool =
+        find_tool("synctex").ok_or("synctex wurde in der TeX-Distribution nicht gefunden.")?;
     let out = command(&tool)
         .args(args)
         .current_dir(dir)
@@ -441,7 +460,10 @@ fn run_synctex(args: &[&str], dir: &Path) -> Result<String, String> {
 /// Quelltext -> PDF
 pub fn forward(source: &Path, line: u32, column: u32, pdf: &Path) -> Result<PdfPosition, String> {
     // PDF liegt in <Ordner der Hauptdatei>/build.
-    let dir = pdf.parent().and_then(Path::parent).ok_or("Ungültiger Pfad")?;
+    let dir = pdf
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Ungültiger Pfad")?;
     let pdf_text = pdf.to_string_lossy();
     // TeX vermerkt Eingaben als "<Ordner>/./datei.tex".
     let mut inputs = Vec::new();
@@ -469,7 +491,10 @@ pub fn forward(source: &Path, line: u32, column: u32, pdf: &Path) -> Result<PdfP
 
 /// PDF -> Quelltext
 pub fn inverse(pdf: &Path, page: u32, x: f64, y: f64) -> Result<SourcePosition, String> {
-    let dir = pdf.parent().and_then(Path::parent).ok_or("Ungültiger Pfad")?;
+    let dir = pdf
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Ungültiger Pfad")?;
     let spec = format!("{page}:{x:.2}:{y:.2}:{}", pdf.to_string_lossy());
     let out = run_synctex(&["edit", "-o", &spec], dir)?;
     let file = field(&out, "Input").ok_or("Keine Quellstelle gefunden.")?;
@@ -497,7 +522,10 @@ mod tests {
         let chapter = dir.path().join("kapitel/eins.tex");
         fs::write(&chapter, "% !TeX root = ../main.tex\n").unwrap();
         assert_eq!(
-            root_file(dir.path(), Some(&chapter)).unwrap().file_name().unwrap(),
+            root_file(dir.path(), Some(&chapter))
+                .unwrap()
+                .file_name()
+                .unwrap(),
             "main.tex"
         );
         fs::write(&chapter, "nur Text").unwrap();
@@ -509,8 +537,14 @@ mod tests {
 
     #[test]
     fn magic_comments() {
-        assert_eq!(magic("% !TeX program = xelatex\n", "program").unwrap(), "xelatex");
-        assert_eq!(magic("%!TEX TS-program = lualatex\n", "program").unwrap(), "lualatex");
+        assert_eq!(
+            magic("% !TeX program = xelatex\n", "program").unwrap(),
+            "xelatex"
+        );
+        assert_eq!(
+            magic("%!TEX TS-program = lualatex\n", "program").unwrap(),
+            "lualatex"
+        );
         assert_eq!(magic("Text", "program"), None);
     }
 }

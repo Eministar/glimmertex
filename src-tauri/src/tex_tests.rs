@@ -13,7 +13,10 @@ fn build(dir: &TempDir, engine: &str) -> tex::CompileResult {
 }
 
 fn errors(r: &tex::CompileResult) -> Vec<&crate::logparse::Diagnostic> {
-    r.diagnostics.iter().filter(|d| d.severity == "error").collect()
+    r.diagnostics
+        .iter()
+        .filter(|d| d.severity == "error")
+        .collect()
 }
 
 #[test]
@@ -22,7 +25,10 @@ fn templates_compile() {
     for id in ["artikel", "seminararbeit", "jugend-forscht"] {
         let dir = TempDir::new(id);
         templates::create(id, dir.path()).unwrap();
-        assert!(templates::create(id, dir.path()).is_err(), "nie überschreiben");
+        assert!(
+            templates::create(id, dir.path()).is_err(),
+            "nie überschreiben"
+        );
         let result = build(&dir, "pdflatex");
         assert!(result.ok, "{id}: {:#?}\n{}", result.diagnostics, result.log);
         assert!(result.pdf.is_some());
@@ -93,7 +99,10 @@ fn error_points_to_line_in_included_file() {
         .find(|d| d.message.contains("`nix'"))
         .unwrap();
     assert_eq!(warning.line, Some(4));
-    assert_eq!(warning.file.as_deref(), dir.path().join("main.tex").to_str());
+    assert_eq!(
+        warning.file.as_deref(),
+        dir.path().join("main.tex").to_str()
+    );
 
     // Nach der Korrektur muss derselbe Ordner wieder sauber bauen.
     fs::write(&chapter, "Gut.\n").unwrap();
@@ -130,14 +139,22 @@ fn shell_escape_is_off_and_rc_files_are_ignored() {
         "\\documentclass{article}\\begin{document}\\immediate\\write18{echo x > gehackt}x\\end{document}\n",
     )
     .unwrap();
-    fs::write(dir.path().join(".latexmkrc"), "open(F, '>', 'rc-gehackt'); close(F);\n").unwrap();
+    fs::write(
+        dir.path().join(".latexmkrc"),
+        "open(F, '>', 'rc-gehackt'); close(F);\n",
+    )
+    .unwrap();
     assert!(build(&dir, "pdflatex").ok);
     assert!(!dir.path().join("gehackt").exists());
     assert!(!dir.path().join("rc-gehackt").exists());
 
     // Gegenprobe: ausdrücklich erlaubt, läuft der Befehl.
     let main = dir.path().join("main.tex");
-    assert!(tex::compile(&main, "pdflatex", true, &AtomicBool::new(false)).unwrap().ok);
+    assert!(
+        tex::compile(&main, "pdflatex", true, &AtomicBool::new(false))
+            .unwrap()
+            .ok
+    );
     assert!(dir.path().join("gehackt").exists());
 }
 
@@ -162,4 +179,31 @@ fn synctex_both_directions() {
     let back = tex::inverse(&pdf, at.page, at.x + 20.0, at.y + at.height / 2.0).unwrap();
     assert_eq!(back.file, main.to_string_lossy());
     assert!(back.line.abs_diff(line) <= 1, "{} statt {line}", back.line);
+}
+
+/// Lädt wirklich herunter. Nur gezielt und mit leerem HOME ausführen:
+/// `HOME=$(mktemp -d) cargo test installs_tinytex -- --ignored`
+#[test]
+#[ignore = "lädt mehrere hundert MB"]
+fn installs_tinytex() {
+    if std::env::var_os("GLIMMERTEX_TEST_INSTALL").is_none() {
+        return;
+    }
+    let cancel = AtomicBool::new(false);
+    crate::install::install(&cancel, &|line| println!("{line}")).unwrap();
+    for id in ["artikel", "seminararbeit", "jugend-forscht"] {
+        let dir = TempDir::new(id);
+        templates::create(id, dir.path()).unwrap();
+        for engine in ["pdflatex", "xelatex", "lualatex"] {
+            let result = build(&dir, engine);
+            assert!(result.ok, "{id} {engine}: {:#?}", result.diagnostics);
+        }
+    }
+    assert!(tex::detect().managed);
+    // Fehlendes Paket nachinstallieren.
+    let dir = TempDir::new("nachinstallieren");
+    fs::write(dir.path().join("main.tex"), "\\documentclass{article}\\usepackage{siunitx}\\begin{document}\\qty{1}{m}\\end{document}\n").unwrap();
+    assert!(!build(&dir, "pdflatex").ok);
+    crate::install::install_files(&["siunitx.sty".into()], &cancel, &|_| {}).unwrap();
+    assert!(build(&dir, "pdflatex").ok);
 }

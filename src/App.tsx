@@ -1,6 +1,6 @@
 import {
   Button, ContentDialog, DropDownButton, GridSplitter, InfoBar, MenuFlyout, MenuFlyoutItem,
-  MenuFlyoutSeparator, MenuFlyoutSubItem, ProgressRing, TextBox, type WinContentDialog,
+  MenuFlyoutSeparator, MenuFlyoutSubItem, ProgressBar, ProgressRing, TextBox, type WinContentDialog,
 } from '@winonweb/react';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -44,6 +44,8 @@ export function App() {
   const [update, setUpdate] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
   const [compiling, setCompiling] = useState(false);
+  /** Letzte Zeile der laufenden TeX-Installation, sonst null. */
+  const [texStep, setTexStep] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [log, setLog] = useState('');
   const [status, setStatus] = useState('Bereit');
@@ -237,6 +239,28 @@ export function App() {
     }
   };
 
+  const installTex = async (files: string[] = []) => {
+    setTexStep('Wird vorbereitet …');
+    setError(null);
+    try {
+      await api.installTex(files);
+      setTex(await api.detectTex());
+      setStatus('TeX ist eingerichtet');
+      setTexStep(null);
+      void actions.current.compile();
+    } catch (e) {
+      setTexStep(null);
+      report(e);
+      setTex(await api.detectTex());
+    }
+  };
+
+  // Dateien, die TeX beim letzten Lauf nicht gefunden hat.
+  const missing = [...new Set(diagnostics.flatMap((d) => {
+    const file = /File `([^']+)' not found/.exec(d.message)?.[1];
+    return file && /\.(sty|cls|def|fd|bst|cfg|bbx|cbx|ldf)$/.test(file) ? [file] : [];
+  }))];
+
   const toggleShellEscape = async () => {
     if (shellEscape) { setShellEscape(false); return; }
     setShellEscape(await ask({
@@ -304,6 +328,7 @@ export function App() {
 
     const unlisten = [
       listen<string>('menu', (e) => command(e.payload)),
+      listen<string>('tex-progress', (e) => setTexStep((old) => (old === null ? old : e.payload))),
       listen('open-pending', () => void actions.current.switchProject(api.openInitial)),
       getCurrentWindow().onCloseRequested(async (event) => {
         try {
@@ -443,9 +468,26 @@ export function App() {
       </div>
 
       <div className="notices">
-        {tex && !tex.ready && (
-          <InfoBar open severity="warning" heading="Kompilieren ist noch nicht möglich" message={tex.problem ?? ''} closable={false}>
-            <Button slot="action" onClick={() => api.detectTex().then(setTex).catch(report)}>Erneut suchen</Button>
+        {texStep !== null && (
+          <InfoBar open heading="TeX wird installiert" message={texStep} closable={false}>
+            <ProgressBar className="install-progress" indeterminate />
+            <Button slot="action" onClick={() => void api.cancelInstall()}>Abbrechen</Button>
+          </InfoBar>
+        )}
+        {texStep === null && tex && !tex.ready && (
+          <InfoBar open severity="warning" heading="Zum Kompilieren fehlt noch TeX" closable={false}
+            message={tex.installable
+              ? 'GlimmerTeX kann es für dich einrichten: TinyTeX mit den nötigen Paketen, ein paar hundert Megabyte von GitHub und CTAN, ohne Administratorrechte.'
+              : tex.problem ?? ''}>
+            <span slot="action" className="row">
+              {tex.installable && <Button appearance="accent" onClick={() => void installTex()}>TeX jetzt installieren</Button>}
+              <Button onClick={() => api.detectTex().then(setTex).catch(report)}>Erneut suchen</Button>
+            </span>
+          </InfoBar>
+        )}
+        {texStep === null && tex?.managed && missing.length > 0 && (
+          <InfoBar open severity="warning" heading="Es fehlen TeX-Pakete" message={missing.join(', ')} closable={false}>
+            <Button slot="action" appearance="accent" onClick={() => void installTex(missing)}>Nachinstallieren</Button>
           </InfoBar>
         )}
         {update && (

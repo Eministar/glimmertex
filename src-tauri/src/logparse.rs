@@ -288,7 +288,9 @@ pub fn parse_blg(log: &str, base: &Path) -> Vec<Diagnostic> {
 
 pub fn dedupe(list: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let mut seen = HashSet::new();
-    list.into_iter().filter(|d| seen.insert(d.clone())).collect()
+    list.into_iter()
+        .filter(|d| seen.insert(d.clone()))
+        .collect()
 }
 
 #[cfg(test)]
