@@ -127,13 +127,18 @@ fn shell_escape_is_off_and_rc_files_are_ignored() {
     let dir = TempDir::new("escape");
     fs::write(
         dir.path().join("main.tex"),
-        "\\documentclass{article}\\begin{document}\\immediate\\write18{touch gehackt}x\\end{document}\n",
+        "\\documentclass{article}\\begin{document}\\immediate\\write18{echo x > gehackt}x\\end{document}\n",
     )
     .unwrap();
-    fs::write(dir.path().join(".latexmkrc"), "system('touch rc-gehackt');\n").unwrap();
+    fs::write(dir.path().join(".latexmkrc"), "open(F, '>', 'rc-gehackt'); close(F);\n").unwrap();
     assert!(build(&dir, "pdflatex").ok);
     assert!(!dir.path().join("gehackt").exists());
     assert!(!dir.path().join("rc-gehackt").exists());
+
+    // Gegenprobe: ausdrücklich erlaubt, läuft der Befehl.
+    let main = dir.path().join("main.tex");
+    assert!(tex::compile(&main, "pdflatex", true, &AtomicBool::new(false)).unwrap().ok);
+    assert!(dir.path().join("gehackt").exists());
 }
 
 #[test]

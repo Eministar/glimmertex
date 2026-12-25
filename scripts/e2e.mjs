@@ -101,10 +101,65 @@ try {
   await screenshot('3-fehler');
   console.log('ok  Fehleranzeige: Datei, Zeile, Sprung in den Code');
 
-  // 4. Dunkle Darstellung
+  // 4. SyncTeX in beide Richtungen
+  writeFileSync(chapter, '\\subsection{Grundlagen}\nDie Energie ist hoch.\n');
+  await run(`window.dispatchEvent(new Event('focus'))`);
+  await until(`return !document.querySelector('.cm-content').textContent.includes('gibtsnicht')`, 'externe Änderung neu geladen');
+  assert.match(await compileAndWait(), /Fertig/);
+  await run(`document.querySelector('.problems-head button[aria-pressed="true"]')?.click()`);
+  await sleep(800);
+  await run(`document.querySelectorAll('.cm-line')[1].scrollIntoView()`);
+  const lines = await call('POST', `${session}/elements`, { using: 'css selector', value: '.cm-line' });
+  await call('POST', `${session}/element/${Object.values(lines[1])[0]}/click`, {});
+  await run(`document.querySelector('[aria-label="Im PDF zeigen"]').click()`);
+  await until(`return !!document.querySelector('.sync-mark')`, 'SyncTeX zum PDF');
+  await screenshot('4-synctex');
+  await run(`const mark = document.querySelector('.sync-mark'); const page = mark.closest('.pdf-page'); const r = mark.getBoundingClientRect();
+    [...document.querySelectorAll('.tab')].find((t) => t.textContent === 'main.tex').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    page.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.left + 30, clientY: r.top + r.height / 2 }))`);
+  await until(`return document.querySelector('.tab[aria-selected="true"]').textContent.includes('grundlagen.tex')`, 'SyncTeX zurück');
+  console.log('ok  Externe Änderungen, SyncTeX in beide Richtungen');
+
+  // 5. Vervollständigung, Suchen, Menüs, neue Datei
+  const content = Object.values(await call('POST', `${session}/element`, { using: 'css selector', value: '.cm-content' }))[0];
+  const type = (keys) => call('POST', `${session}/element/${content}/value`, { text: keys });
+  await type('\uE010\uE007\\subsec');
+  await until(`return document.querySelector('.cm-tooltip-autocomplete')?.textContent.includes('subsection')`, 'Vervollständigung');
+  await sleep(200);
+  await type('\uE007');
+  await until(`return document.querySelector('.cm-content').textContent.includes('\\\\subsection{}')`, 'Befehl eingesetzt');
+  await run(`[...document.querySelectorAll('.toolbar win-button')].find((b) => b.textContent.includes('Suchen')).click()`);
+  await until(`return document.querySelector('.cm-search')?.textContent.includes('Alle ersetzen')`, 'Suchen und Ersetzen');
+  await run(`document.querySelector('.cm-search button[name="close"]').click()`);
+  const press = async (selector) => call('POST',
+    `${session}/element/${Object.values(await call('POST', `${session}/element`, { using: 'css selector', value: selector }))[0]}/click`, {});
+  await press('#menu-math');
+  await sleep(400);
+  await screenshot('5-menue');
+  await run(`[...document.querySelectorAll('win-menu-flyout-item')].find((i) => i.textContent === 'Gleichung').click()`);
+  await until(`return document.querySelector('.cm-content').textContent.includes('\\\\begin{equation}')`, 'Menüeintrag');
+  await press('.sidebar .icon-button[title="Neue Datei"]');
+  await sleep(500);
+  await screenshot('6-dialog');
+  const box = Object.values(await call('POST', `${session}/element`, { using: 'css selector', value: 'win-content-dialog win-text-box' }))[0];
+  await call('POST', `${session}/element/${box}/value`, { text: 'anhang\uE007' });
+  await until(`return document.querySelector('.tab[aria-selected="true"]').textContent.includes('anhang.tex')`, 'neue Datei');
+  console.log('ok  Vervollständigung, Suchen, Menü, neue Datei');
+
+  // 6. Dunkle Darstellung
   await run(`document.documentElement.dataset.winTheme = 'dark'`);
   await sleep(500);
-  await screenshot('4-dunkel');
+  await screenshot('7-dunkel');
+  // 7. Schließen speichert noch nicht gesicherte Änderungen (ohne auf das Autosave zu warten)
+  const anhang = join(project, 'anhang.tex');
+  const last = Object.values(await call('POST', `${session}/element`, { using: 'css selector', value: '.cm-content' }))[0];
+  await call('POST', `${session}/element/${last}/value`, { text: 'Letzte Worte' });
+  await run(`setTimeout(() => window.__TAURI_INTERNALS__.invoke('plugin:window|close', { label: 'main' }), 0)`);
+  await sleep(1500);
+  assert.equal(readFileSync(anhang, 'utf8'), 'Letzte Worte');
+  session = undefined;
+  console.log('ok  Speichern beim Schließen');
+
   console.log(`Alle Prüfungen bestanden. Screenshots: ${shots}`);
 } finally {
   if (session) await call('DELETE', session).catch(() => {});

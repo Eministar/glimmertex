@@ -25,8 +25,7 @@ export interface Tab { path: string; dirty: boolean }
 export interface Handlers {
   onSaved: () => void;
   onError: (message: string) => void;
-  /** true = eigene Fassung behalten und überschreiben. */
-  onConflict: (name: string) => Promise<boolean>;
+  onConflict: (name: string) => Promise<'overwrite' | 'reload' | 'cancel'>;
 }
 
 const AUTOSAVE_MS = 800;
@@ -75,12 +74,10 @@ export function useDocuments(handlers: Handlers) {
       doc.mtime = await api.writeFile(doc.path, text, doc.crlf, doc.bom, doc.mtime);
     } catch (error) {
       if (error !== 'CONFLICT') throw error;
-      if (await events.current.onConflict(basename(doc.path))) {
-        doc.mtime = await api.writeFile(doc.path, text, doc.crlf, doc.bom, null);
-      } else {
-        await reload(doc);
-        return;
-      }
+      const choice = await events.current.onConflict(basename(doc.path));
+      if (choice === 'reload') { await reload(doc); return; }
+      if (choice === 'cancel') throw new Error(`„${basename(doc.path)}“ wurde nicht gespeichert.`);
+      doc.mtime = await api.writeFile(doc.path, text, doc.crlf, doc.bom, null);
     }
     doc.saved = version;
     publish();

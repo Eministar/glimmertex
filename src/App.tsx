@@ -25,6 +25,7 @@ interface Question {
   heading: string;
   body?: ReactNode;
   primary: string;
+  secondary?: string;
   close: string;
 }
 
@@ -55,20 +56,25 @@ export function App() {
 
   const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
 
-  const ask = async (next: Question) => {
+  const choose = async (next: Question) => {
     flushSync(() => { setQuestion(next); setDialogKey((k) => k + 1); });
-    return (await dialog.current!.show()) === 'primary';
+    return dialog.current!.show();
   };
+  const ask = async (next: Question) => (await choose(next)) === 'primary';
 
   const documents = useDocuments({
     onError: report,
     onSaved: () => { void refreshStructure(); if (autoRef.current) void compile(); },
-    onConflict: (name) => ask({
-      heading: `„${name}“ wurde außerhalb geändert`,
-      body: 'Überschreiben ersetzt die Datei auf der Festplatte durch deine Fassung. Neu laden verwirft deine letzten Änderungen.',
-      primary: 'Überschreiben',
-      close: 'Neu laden',
-    }),
+    onConflict: async (name) => {
+      const result = await choose({
+        heading: `„${name}“ wurde außerhalb geändert`,
+        body: 'Überschreiben ersetzt die Datei auf der Festplatte durch deine Fassung. Neu laden verwirft deine letzten Änderungen.',
+        primary: 'Überschreiben',
+        secondary: 'Neu laden',
+        close: 'Abbrechen',
+      });
+      return result === 'primary' ? 'overwrite' : result === 'secondary' ? 'reload' : 'cancel';
+    },
   });
   const { active, activeRef, view, tabs } = documents;
   const autoRef = useRef(auto);
@@ -131,6 +137,8 @@ export function App() {
     const started = performance.now();
     try {
       await documents.saveAll();
+      // Das eigene Speichern soll keinen zweiten Lauf auslösen.
+      again.current = false;
       const result = await api.compile(activeRef.current, engine, shellEscape);
       setDiagnostics(result.diagnostics);
       setLog(result.log);
@@ -395,7 +403,7 @@ export function App() {
             </MenuFlyoutItem>
             <MenuFlyoutItem type="toggle" checked={shellEscape} onClick={() => void toggleShellEscape()}>Shell Escape erlauben</MenuFlyoutItem>
             <MenuFlyoutSeparator />
-            <MenuFlyoutItem onClick={() => setError(null)} disabled>
+            <MenuFlyoutItem disabled>
               {tex?.distribution ?? 'Keine TeX-Distribution gefunden'}
             </MenuFlyoutItem>
           </MenuFlyout>
@@ -417,7 +425,8 @@ export function App() {
         <section className="editor-pane">
           <div className="tabs" role="tablist">
             {tabs.map((tab) => (
-              <div key={tab.path} className="tab" role="tab" aria-selected={tab.path === active} title={tab.path}
+              <div key={tab.path} className="tab" role="tab" aria-selected={tab.path === active} title={tab.path} tabIndex={0}
+                onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) documents.show(tab.path); }}
                 onMouseDown={(e) => { if (e.button === 0) documents.show(tab.path); }}
                 onAuxClick={(e) => { if (e.button === 1) documents.close(tab.path).catch(report); }}>
                 <span>{basename(tab.path)}</span>
@@ -453,6 +462,7 @@ export function App() {
         onToggle={(open) => setPanel((p) => ({ ...p, open }))} onView={(v) => setPanel((p) => ({ ...p, view: v }))} onJump={jump} />
 
       <ContentDialog ref={dialog} heading={question?.heading ?? ''} primaryButtonText={question?.primary ?? ''}
+        secondaryButtonText={question?.secondary ?? ''}
         closeButtonText={question?.close ?? ''} defaultButton={question?.body === 'file' ? 'primary' : 'close'}>
         {question?.body === 'file'
           ? <TextBox key={dialogKey} header="Dateiname" placeholder="kapitel.tex" onInput={(e) => { fileName.current = e.currentTarget.value; }} />
