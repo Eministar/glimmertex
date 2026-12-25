@@ -108,6 +108,22 @@ fn warning_start(line: &str) -> Option<&str> {
     None
 }
 
+/// Gehört `next` noch zur Warnung in `previous`? Nur dann darf die Zeile
+/// verschluckt werden, sonst gehen Fehler und Dateiwechsel verloren.
+fn continues(previous: &str, next: &str) -> bool {
+    if next.trim().is_empty() || next.starts_with("! ") || file_line(next).is_some() {
+        return false;
+    }
+    // Eingerückt, "(paketname) …" oder von TeX nach 79 Zeichen hart umbrochen.
+    let package = next
+        .strip_prefix('(')
+        .and_then(|r| r.split_once(')'))
+        .is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+    package || next.starts_with(' ') || previous.chars().count() == 79
+}
+
 fn hint(message: &str) -> String {
     if message.contains("LaTeX Error: File `") && message.contains("' not found") {
         format!("{message} (Paket fehlt: in der TeX-Distribution nachinstallieren.)")
@@ -184,11 +200,8 @@ pub fn parse_tex(log: &str, base: &Path, root_file: &str) -> Vec<Diagnostic> {
         if warning_start(line).is_some() {
             let mut message = line.to_string();
             let mut j = i + 1;
-            while j < lines.len() && !lines[j].trim().is_empty() && !message.ends_with('.') {
+            while j < lines.len() && continues(lines[j - 1], lines[j]) {
                 let next = lines[j];
-                if warning_start(next).is_some() || next.starts_with("! ") {
-                    break;
-                }
                 // Fortsetzungen tragen "(paketname)" am Anfang.
                 let text = match (next.starts_with('('), next.find(')')) {
                     (true, Some(p)) => &next[p + 1..],
@@ -315,6 +328,25 @@ Package hyperref Warning: Token not allowed in a PDF string (Unicode):
         assert_eq!(found[2].line, Some(9));
         assert_eq!(found[3].file.as_deref(), Some("/p/main.tex"));
         assert_eq!(found[3].line, Some(20));
+    }
+
+    #[test]
+    fn warning_does_not_swallow_following_error() {
+        // So steht es in einem echten Log: keine Leerzeile, kein Punkt am Ende.
+        let log = "\
+(./main.tex
+pdfTeX warning (ext4): destination with the same identifier (name{page.1}) has been already used, duplicate ignored
+<to be read again>
+                   \\relax
+l.36 \\newpage
+ [1] (./kapitel/eins.tex
+./kapitel/eins.tex:1: Undefined control sequence.
+l.1 \\gibtsnicht
+";
+        let found = parse_tex(log, Path::new("/p"), "main.tex");
+        assert_eq!(found.len(), 2, "{found:#?}");
+        assert_eq!(found[1].severity, "error");
+        assert_eq!(found[1].line, Some(1));
     }
 
     #[test]

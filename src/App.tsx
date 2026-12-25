@@ -1,0 +1,463 @@
+import {
+  Button, ContentDialog, DropDownButton, GridSplitter, InfoBar, MenuFlyout, MenuFlyoutItem,
+  MenuFlyoutSeparator, MenuFlyoutSubItem, ProgressRing, TextBox, type WinContentDialog,
+} from '@winonweb/react';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import {
+  api, basename, type Diagnostic, type ProjectInfo, type Structure, type SystemInfo, type TexInfo,
+} from './api';
+import { insertBlock, wrap } from './editor';
+import { Icon } from './icons';
+import { PdfView, type Highlight } from './PdfView';
+import { Problems } from './Problems';
+import { ACCENTS, savedTheme, setAccent, setTheme, store, stored, type Theme } from './settings';
+import { Sidebar } from './Sidebar';
+import { useDocuments } from './useDocuments';
+
+const ENGINES = [['pdflatex', 'pdfLaTeX'], ['xelatex', 'XeLaTeX'], ['lualatex', 'LuaLaTeX']] as const;
+const TEMPLATES = [['artikel', 'Artikel'], ['seminararbeit', 'Seminararbeit'], ['jugend-forscht', 'Jugend forscht']] as const;
+const EMPTY: Structure = { main: null, pdf: null, headings: [], symbols: { labels: [], citations: [] } };
+
+interface Question {
+  heading: string;
+  body?: ReactNode;
+  primary: string;
+  close: string;
+}
+
+export function App() {
+  const [project, setProject] = useState<ProjectInfo | null>(null);
+  const [structure, setStructure] = useState<Structure>(EMPTY);
+  const [tex, setTex] = useState<TexInfo | null>(null);
+  const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [engine, setEngine] = useState(() => stored('engine', 'pdflatex'));
+  const [auto, setAuto] = useState(() => stored('auto', 'off') === 'on');
+  const [shellEscape, setShellEscape] = useState(false);
+  const [theme, setThemeState] = useState<Theme>(savedTheme);
+  const [accent, setAccentState] = useState(() => stored('accent', 'system'));
+  const [compiling, setCompiling] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [log, setLog] = useState('');
+  const [status, setStatus] = useState('Bereit');
+  const [pdf, setPdf] = useState<{ path: string | null; version: number }>({ path: null, version: 0 });
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const [panel, setPanel] = useState<{ open: boolean; view: 'problems' | 'log' }>({ open: false, view: 'problems' });
+  const [error, setError] = useState<string | null>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const fileName = useRef('');
+  const dialog = useRef<WinContentDialog>(null);
+  const [dialogKey, setDialogKey] = useState(0);
+  const compilingRef = useRef(false);
+  const again = useRef(false);
+
+  const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
+
+  const ask = async (next: Question) => {
+    flushSync(() => { setQuestion(next); setDialogKey((k) => k + 1); });
+    return (await dialog.current!.show()) === 'primary';
+  };
+
+  const documents = useDocuments({
+    onError: report,
+    onSaved: () => { void refreshStructure(); if (autoRef.current) void compile(); },
+    onConflict: (name) => ask({
+      heading: `„${name}“ wurde außerhalb geändert`,
+      body: 'Überschreiben ersetzt die Datei auf der Festplatte durch deine Fassung. Neu laden verwirft deine letzten Änderungen.',
+      primary: 'Überschreiben',
+      close: 'Neu laden',
+    }),
+  });
+  const { active, activeRef, view, tabs } = documents;
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
+
+  const refreshStructure = async () => {
+    try {
+      const next = await api.structure(activeRef.current);
+      documents.symbols.current = next.symbols;
+      setStructure(next);
+      return next;
+    } catch (e) {
+      report(e);
+      return null;
+    }
+  };
+
+  const openFile = (path: string, line?: number) => documents.open(path, line).catch(report);
+
+  const showProject = async (info: ProjectInfo | null) => {
+    if (!info) return;
+    setError(null);
+    setProject(info);
+    setDiagnostics([]);
+    setLog('');
+    setStatus('Bereit');
+    if (info.open_file) await documents.open(info.open_file);
+    const next = await refreshStructure();
+    setPdf((old) => ({ path: next?.pdf ?? null, version: old.version + 1 }));
+  };
+
+  /** Vor jedem Projektwechsel alles speichern und Tabs schließen. */
+  const switchProject = async (load: () => Promise<ProjectInfo | null>) => {
+    if (compilingRef.current) { setError('Bitte zuerst das Kompilieren abwarten oder abbrechen.'); return; }
+    try {
+      await documents.saveAll();
+      const info = await load();
+      if (!info) return;
+      await documents.closeAll();
+      await showProject(info);
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const openDialog = (folder: boolean) => switchProject(() => api.openDialog(folder));
+  const fromTemplate = (id: string) => switchProject(() => api.newFromTemplate(id));
+
+  const save = () => documents.saveAll().then(() => setStatus('Gespeichert')).catch(report);
+
+  const compile = async () => {
+    if (compilingRef.current) { again.current = true; return; }
+    if (!activeRef.current && !project) return;
+    const info = await api.detectTex();
+    setTex(info);
+    if (!info.ready) return;
+    compilingRef.current = true;
+    setCompiling(true);
+    setStatus('Kompiliere …');
+    const started = performance.now();
+    try {
+      await documents.saveAll();
+      const result = await api.compile(activeRef.current, engine, shellEscape);
+      setDiagnostics(result.diagnostics);
+      setLog(result.log);
+      if (result.cancelled) {
+        setStatus('Abgebrochen');
+      } else {
+        const seconds = ((performance.now() - started) / 1000).toFixed(1).replace('.', ',');
+        setStatus(`${result.ok ? 'Fertig' : 'Fehlgeschlagen'}: ${basename(result.root_file)} · ${result.engine} · ${seconds} s`);
+        if (result.pdf) setPdf((old) => ({ path: result.pdf, version: old.version + 1 }));
+        if (!result.ok) setPanel({ open: true, view: 'problems' });
+      }
+      await refreshStructure();
+      const tree = await api.listTree();
+      setProject((old) => old && { ...old, tree });
+    } catch (e) {
+      setStatus('Fehlgeschlagen');
+      report(e);
+    } finally {
+      compilingRef.current = false;
+      setCompiling(false);
+      if (again.current) { again.current = false; if (autoRef.current) window.setTimeout(() => actions.current.compile()); }
+    }
+  };
+
+  const exportPdf = async () => {
+    if (!pdf.path) return;
+    try {
+      const target = await api.exportPdf(pdf.path);
+      if (target) setStatus(`Exportiert nach ${target}`);
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const showInPdf = async () => {
+    const editor = view.current;
+    if (!editor || !activeRef.current || !pdf.path) return;
+    const head = editor.state.selection.main.head;
+    const line = editor.state.doc.lineAt(head);
+    try {
+      const at = await api.syncForward(activeRef.current, line.number, head - line.from + 1, pdf.path);
+      setHighlight({ ...at, key: Date.now() });
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const showSource = async (page: number, x: number, y: number) => {
+    if (!pdf.path) return;
+    try {
+      const at = await api.syncInverse(pdf.path, page, x, y);
+      await openFile(at.file, at.line);
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const newFile = async () => {
+    fileName.current = '';
+    const ok = await ask({ heading: 'Neue Datei', primary: 'Anlegen', close: 'Abbrechen', body: 'file' });
+    const name = fileName.current.trim();
+    if (!ok || !name) return;
+    try {
+      const path = await api.createFile(/\.\w+$/.test(name) ? name : `${name}.tex`);
+      const tree = await api.listTree();
+      setProject((old) => old && { ...old, tree });
+      await openFile(path);
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const toggleShellEscape = async () => {
+    if (shellEscape) { setShellEscape(false); return; }
+    setShellEscape(await ask({
+      heading: 'Shell Escape einschalten?',
+      body: 'Damit darf ein LaTeX-Dokument beliebige Programme auf deinem Computer ausführen. Schalte das nur für Projekte ein, denen du vertraust. Es gilt bis zum Beenden.',
+      primary: 'Einschalten',
+      close: 'Abbrechen',
+    }));
+  };
+
+  // Ereignisse von Tastatur, Menü und Fenster brauchen immer den aktuellen Stand.
+  const actions = useRef({ compile, save, openDialog, exportPdf, showInPdf, switchProject, documents, project });
+  actions.current = { compile, save, openDialog, exportPdf, showInPdf, switchProject, documents, project };
+
+  useEffect(() => {
+    api.systemInfo().then((info) => {
+      setSystem(info);
+      document.documentElement.classList.toggle('material', info.material);
+      document.documentElement.dataset.os = info.platform;
+      setAccent(stored('accent', 'system'), info);
+    }).catch(report);
+    setTheme(savedTheme());
+    api.detectTex().then(setTex).catch(report);
+    void actions.current.switchProject(api.openInitial);
+
+    const command = (id: string) => {
+      const a = actions.current;
+      if (id === 'open-file') void a.openDialog(false);
+      else if (id === 'open-folder') void a.openDialog(true);
+      else if (id === 'save') void a.save();
+      else if (id === 'compile') void a.compile();
+      else if (id === 'export') void a.exportPdf();
+      else if (id === 'sync') void a.showInPdf();
+      else if (id === 'quit') void getCurrentWindow().close();
+    };
+
+    const keys = (event: KeyboardEvent) => {
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      let id: string | null = null;
+      if (event.key === 'F5') id = 'compile';
+      else if (mod && event.key === 'Enter') id = 'compile';
+      else if (mod && event.altKey && event.code === 'KeyJ') id = 'sync';
+      else if (mod && !event.altKey && key === 's') id = 'save';
+      else if (mod && !event.altKey && key === 'o') id = event.shiftKey ? 'open-folder' : 'open-file';
+      else if (mod && !event.altKey && key === 'e') id = 'export';
+      else if (mod && key === 'p') { event.preventDefault(); return; }
+      if (!id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      command(id);
+    };
+    window.addEventListener('keydown', keys, true);
+
+    const focus = () => {
+      const a = actions.current;
+      if (!a.project) return;
+      a.documents.refresh().catch(report);
+      api.listTree().then((tree) => setProject((old) => old && { ...old, tree })).catch(() => {});
+    };
+    const blur = () => { actions.current.documents.saveAll().catch(report); };
+    window.addEventListener('focus', focus);
+    window.addEventListener('blur', blur);
+
+    const unlisten = [
+      listen<string>('menu', (e) => command(e.payload)),
+      listen('open-pending', () => void actions.current.switchProject(api.openInitial)),
+      getCurrentWindow().onCloseRequested(async (event) => {
+        try {
+          await actions.current.documents.saveAll();
+          await api.cancelCompile();
+        } catch (e) {
+          event.preventDefault();
+          if (await ask({ heading: 'Speichern fehlgeschlagen', body: String(e), primary: 'Trotzdem beenden', close: 'Zurück' })) {
+            await getCurrentWindow().destroy();
+          }
+        }
+      }),
+    ];
+    return () => {
+      window.removeEventListener('keydown', keys, true);
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('blur', blur);
+      unlisten.forEach((p) => void p.then((off) => off()));
+    };
+    // Einmalig beim Start; aktuelle Funktionen kommen über `actions`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => { if (active) void refreshStructure(); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    getCurrentWindow().setTitle(project ? `${project.name} – GlimmerTeX` : 'GlimmerTeX').catch(() => {});
+  }, [project]);
+
+  const jump = (d: Diagnostic) => {
+    if (d.file) void openFile(d.file, d.line ?? undefined);
+  };
+
+  const withView = (run: (v: NonNullable<typeof view.current>) => void) => () => { if (view.current) run(view.current); };
+  const block = (template: string) => withView((v) => insertBlock(v, template));
+  const around = (before: string, after: string) => withView((v) => wrap(v, before, after));
+  const mod = system?.platform === 'macos' ? '⌘' : 'Strg+';
+  const noEditor = !active;
+
+  return (
+    <div className="app">
+      <header className="toolbar" data-tauri-drag-region>
+        <DropDownButton title="Öffnen oder neu anlegen">
+          <Icon name="open" /> <span className="label">Öffnen</span>
+          <MenuFlyout slot="flyout" label="Öffnen">
+            <MenuFlyoutItem accelerator={`${mod}O`} onClick={() => openDialog(false)}>Datei öffnen …</MenuFlyoutItem>
+            <MenuFlyoutItem accelerator={`${mod}⇧O`.replace('Strg+⇧', 'Strg+Umschalt+')} onClick={() => openDialog(true)}>Ordner öffnen …</MenuFlyoutItem>
+            <MenuFlyoutSeparator />
+            <MenuFlyoutSubItem text="Neu aus Vorlage">
+              {TEMPLATES.map(([id, label]) => <MenuFlyoutItem key={id} onClick={() => fromTemplate(id)}>{label}</MenuFlyoutItem>)}
+            </MenuFlyoutSubItem>
+          </MenuFlyout>
+        </DropDownButton>
+        <Button appearance="subtle" title={`Speichern (${mod}S)`} aria-label="Speichern" disabled={noEditor} onClick={save}><Icon name="save" /></Button>
+        <span className="separator" />
+        {compiling ? (
+          <Button onClick={() => void api.cancelCompile()}><Icon name="stop" /> <span className="label">Abbrechen</span></Button>
+        ) : (
+          <Button appearance="accent" title={`Kompilieren (${mod}Enter)`} disabled={!project} onClick={() => void compile()}>
+            <Icon name="play" /> <span className="label">Kompilieren</span>
+          </Button>
+        )}
+        <DropDownButton title="TeX-Programm">
+          {ENGINES.find(([id]) => id === engine)?.[1]}
+          <MenuFlyout slot="flyout" label="TeX-Programm">
+            {ENGINES.map(([id, label]) => (
+              <MenuFlyoutItem key={id} type="radio" group="engine" checked={engine === id}
+                onClick={() => { setEngine(id); store('engine', id); }}>{label}</MenuFlyoutItem>
+            ))}
+          </MenuFlyout>
+        </DropDownButton>
+        {compiling && <ProgressRing className="ring" />}
+        <span className="separator" />
+        <Button appearance="subtle" title={`Fett (${mod}B)`} aria-label="Fett" disabled={noEditor} onClick={around('\\textbf{', '}')}><Icon name="bold" /></Button>
+        <Button appearance="subtle" title={`Kursiv (${mod}I)`} aria-label="Kursiv" disabled={noEditor} onClick={around('\\textit{', '}')}><Icon name="italic" /></Button>
+        <Button id="menu-heading" appearance="subtle" title="Überschrift" aria-label="Überschrift" disabled={noEditor}><Icon name="heading" /></Button>
+        <MenuFlyout anchor="menu-heading" placement="bottom-start" label="Überschrift">
+            <MenuFlyoutItem onClick={around('\\section{', '}')}>Abschnitt</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={around('\\subsection{', '}')}>Unterabschnitt</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={around('\\subsubsection{', '}')}>Unter-Unterabschnitt</MenuFlyoutItem>
+          </MenuFlyout>
+        <Button id="menu-list" appearance="subtle" title="Liste" aria-label="Liste" disabled={noEditor}><Icon name="list" /></Button>
+        <MenuFlyout anchor="menu-list" placement="bottom-start" label="Liste">
+            <MenuFlyoutItem onClick={block('\\begin{itemize}\n\t\\item #{}\n\\end{itemize}')}>Aufzählung</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={block('\\begin{enumerate}\n\t\\item #{}\n\\end{enumerate}')}>Nummerierte Liste</MenuFlyoutItem>
+          </MenuFlyout>
+        <Button id="menu-math" appearance="subtle" title="Mathematik" aria-label="Mathematik" disabled={noEditor}><Icon name="math" /></Button>
+        <MenuFlyout anchor="menu-math" placement="bottom-start" label="Mathematik">
+            <MenuFlyoutItem onClick={around('$', '$')}>Formel im Text</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={block('\\begin{equation}\n\t#{}\n\\end{equation}')}>Gleichung</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={block('\\frac{#{}}{#{}}')}>Bruch</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={block('\\sqrt{#{}}')}>Wurzel</MenuFlyoutItem>
+          </MenuFlyout>
+        <Button id="menu-insert" appearance="subtle" title="Einfügen" aria-label="Einfügen" disabled={noEditor}><Icon name="insert" /></Button>
+        <MenuFlyout anchor="menu-insert" placement="bottom-start" label="Einfügen">
+            <MenuFlyoutItem onClick={block('\\begin{figure}[ht]\n\t\\centering\n\t\\includegraphics[width=0.8\\linewidth]{#{datei}}\n\t\\caption{#{Beschreibung}}\n\t\\label{fig:#{name}}\n\\end{figure}')}>Abbildung</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={block('\\begin{table}[ht]\n\t\\centering\n\t\\begin{tabular}{ll}\n\t\t\\hline\n\t\t#{A} & #{B} \\\\\\\\\n\t\t\\hline\n\t\\end{tabular}\n\t\\caption{#{Beschreibung}}\n\t\\label{tab:#{name}}\n\\end{table}')}>Tabelle</MenuFlyoutItem>
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem onClick={around('\\cite{', '}')}>Zitat</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={around('\\ref{', '}')}>Verweis</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={around('\\label{', '}')}>Sprungmarke</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={around('\\footnote{', '}')}>Fußnote</MenuFlyoutItem>
+          </MenuFlyout>
+        <Button appearance="subtle" title="Suchen und Ersetzen" disabled={noEditor} onClick={documents.openSearch}><span className="label">Suchen</span></Button>
+        <span className="spacer" data-tauri-drag-region />
+        <Button appearance="subtle" title={`Stelle im PDF zeigen (${mod}Alt+J)`} aria-label="Im PDF zeigen" disabled={noEditor || !pdf.path || !tex?.synctex} onClick={showInPdf}><Icon name="sync" /></Button>
+        <Button id="menu-settings" appearance="subtle" title="Einstellungen" aria-label="Einstellungen"><Icon name="settings" /></Button>
+        <MenuFlyout anchor="menu-settings" placement="bottom-end" label="Einstellungen">
+            <MenuFlyoutSubItem text="Darstellung">
+              {([['system', 'Wie im System'], ['light', 'Hell'], ['dark', 'Dunkel']] as const).map(([id, label]) => (
+                <MenuFlyoutItem key={id} type="radio" group="theme" checked={theme === id}
+                  onClick={() => { setThemeState(id); setTheme(id); }}>{label}</MenuFlyoutItem>
+              ))}
+            </MenuFlyoutSubItem>
+            <MenuFlyoutSubItem text="Akzentfarbe">
+              {ACCENTS.map(([id, label]) => (
+                <MenuFlyoutItem key={id} type="radio" group="accent" checked={accent === id}
+                  onClick={() => { setAccentState(id); store('accent', id); setAccent(id, system); }}>{label}</MenuFlyoutItem>
+              ))}
+            </MenuFlyoutSubItem>
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem type="toggle" checked={auto} onClick={() => { setAuto(!auto); store('auto', auto ? 'off' : 'on'); }}>
+              Nach dem Speichern kompilieren
+            </MenuFlyoutItem>
+            <MenuFlyoutItem type="toggle" checked={shellEscape} onClick={() => void toggleShellEscape()}>Shell Escape erlauben</MenuFlyoutItem>
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem onClick={() => setError(null)} disabled>
+              {tex?.distribution ?? 'Keine TeX-Distribution gefunden'}
+            </MenuFlyoutItem>
+          </MenuFlyout>
+      </header>
+
+      <div className="notices">
+        {tex && !tex.ready && (
+          <InfoBar open severity="warning" heading="Kompilieren ist noch nicht möglich" message={tex.problem ?? ''} closable={false}>
+            <Button slot="action" onClick={() => api.detectTex().then(setTex).catch(report)}>Erneut suchen</Button>
+          </InfoBar>
+        )}
+        {error && <InfoBar key={error} open severity="error" heading="Fehler" message={error} onClosed={() => setError(null)} />}
+      </div>
+
+      <main className="workspace">
+        <Sidebar name={project?.name ?? null} tree={project?.tree ?? []} active={active} main={structure.main}
+          headings={structure.headings} onOpen={openFile} onNewFile={() => void newFile()} />
+        <GridSplitter aria-label="Breite der Seitenleiste" />
+        <section className="editor-pane">
+          <div className="tabs" role="tablist">
+            {tabs.map((tab) => (
+              <div key={tab.path} className="tab" role="tab" aria-selected={tab.path === active} title={tab.path}
+                onMouseDown={(e) => { if (e.button === 0) documents.show(tab.path); }}
+                onAuxClick={(e) => { if (e.button === 1) documents.close(tab.path).catch(report); }}>
+                <span>{basename(tab.path)}</span>
+                {tab.dirty && <span className="dot" title="Wird gespeichert" />}
+                <button className="icon-button" aria-label={`${basename(tab.path)} schließen`}
+                  onMouseDown={(e) => e.stopPropagation()} onClick={() => documents.close(tab.path).catch(report)}>
+                  <Icon name="close" size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="editor" ref={documents.attach} hidden={!active} />
+          {!active && (
+            <div className="welcome">
+              <h1>GlimmerTeX</h1>
+              <p>Öffne ein Projekt oder beginne mit einer Vorlage.</p>
+              <div className="row">
+                <Button appearance="accent" onClick={() => openDialog(true)}>Ordner öffnen</Button>
+                <Button onClick={() => openDialog(false)}>Datei öffnen</Button>
+              </div>
+              <div className="row">
+                {TEMPLATES.map(([id, label]) => <Button key={id} appearance="subtle" onClick={() => fromTemplate(id)}>{label}</Button>)}
+              </div>
+            </div>
+          )}
+        </section>
+        <GridSplitter aria-label="Breite der Vorschau" />
+        <PdfView path={pdf.path} version={pdf.version} highlight={highlight} canExport={!!pdf.path}
+          onExport={() => void exportPdf()} onSource={showSource} onError={report} />
+      </main>
+
+      <Problems diagnostics={diagnostics} log={log} status={status} open={panel.open} view={panel.view}
+        onToggle={(open) => setPanel((p) => ({ ...p, open }))} onView={(v) => setPanel((p) => ({ ...p, view: v }))} onJump={jump} />
+
+      <ContentDialog ref={dialog} heading={question?.heading ?? ''} primaryButtonText={question?.primary ?? ''}
+        closeButtonText={question?.close ?? ''} defaultButton={question?.body === 'file' ? 'primary' : 'close'}>
+        {question?.body === 'file'
+          ? <TextBox key={dialogKey} header="Dateiname" placeholder="kapitel.tex" onInput={(e) => { fileName.current = e.currentTarget.value; }} />
+          : question?.body}
+      </ContentDialog>
+    </div>
+  );
+}
