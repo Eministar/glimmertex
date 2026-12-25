@@ -1,0 +1,31 @@
+[package]
+name = "glimmertex"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Einfacher, schneller LaTeX-Editor"
+
+[lib]
+name = "glimmertex_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dunce = "1.0.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-dialog = "2"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.192"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+window-vibrancy = "0.9.0"

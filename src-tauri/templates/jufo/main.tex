@@ -1,0 +1,82 @@
+% Vorlage für die schriftliche Arbeit bei Jugend forscht.
+% Die Vorgaben (z. B. höchstens 15 Seiten, Schriftgröße, Ränder) können sich
+% ändern. Prüfe vor der Abgabe die aktuellen Teilnahmebedingungen auf
+% https://www.jugend-forscht.de
+\documentclass[11pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[ngerman]{babel}
+\usepackage{csquotes}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[backend=biber,style=numeric]{biblatex}
+\addbibresource{literatur.bib}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\projekttitel}{Titel des Projekts}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\large Jugend forscht\par}
+  \vspace{1.5cm}
+  {\huge\bfseries \projekttitel\par}
+  \vspace{1.5cm}
+  \begin{tabular}{ll}
+    Teilnehmende:      & Name, Alter \\
+    Fachgebiet:        & z.\,B. Physik \\
+    Schule/Institution: & Name \\
+    Projektbetreuung:  & Name \\
+    Ort, Jahr:         & Ort, \the\year \\
+  \end{tabular}
+\end{titlepage}
+
+\section*{Kurzfassung}
+Worum geht es, wie bist du vorgegangen, was kam heraus?
+
+\newpage
+\tableofcontents
+\newpage
+
+\section{Einleitung}
+\subsection{Motivation}
+\subsection{Fragestellung}
+
+\section{Material und Methoden}
+Vorgehen und Aufbau \parencite{lamport1994}.
+
+\section{Ergebnisse}
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{cc}
+    \toprule
+    Messung & Wert in m \\
+    \midrule
+    1 & 0{,}52 \\
+    2 & 0{,}54 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Beispiel für Messwerte (bitte ersetzen)}
+  \label{tab:messwerte}
+\end{table}
+
+\section{Diskussion}
+\subsection{Fehlerbetrachtung}
+
+\section{Zusammenfassung und Ausblick}
+
+\section*{Unterstützungsleistungen}
+Wer hat wobei geholfen?
+
+\printbibliography[heading=bibintoc]
+
+\end{document}

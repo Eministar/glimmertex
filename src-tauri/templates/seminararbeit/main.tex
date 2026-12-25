@@ -1,0 +1,59 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[ngerman]{babel}
+\usepackage{csquotes}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage[left=3cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{setspace}
+\usepackage[backend=biber,style=authoryear]{biblatex}
+\addbibresource{literatur.bib}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  {\large Name der Schule\par}
+  \vspace{3cm}
+  {\Large Seminararbeit\par}
+  \vspace{1cm}
+  {\huge\bfseries Titel der Arbeit\par}
+  \vfill
+  \begin{tabular}{ll}
+    Verfasser/in: & Dein Name \\
+    Seminar:      & Name des Seminars \\
+    Betreuung:    & Name der Lehrkraft \\
+    Abgabe:       & \today \\
+  \end{tabular}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+\onehalfspacing
+
+\section{Einleitung}
+Zitieren geht so \parencite{lamport1994}.
+
+\section{Hauptteil}
+\subsection{Grundlagen}
+
+\section{Fazit}
+
+\newpage
+\printbibliography[heading=bibintoc]
+
+\newpage
+\section*{Eigenständigkeitserklärung}
+Ich versichere, dass ich diese Arbeit selbstständig verfasst und keine anderen als
+die angegebenen Quellen und Hilfsmittel benutzt habe.
+
+\vspace{2cm}
+\noindent\rule{5cm}{0.4pt}\\
+Ort, Datum, Unterschrift
+
+\end{document}

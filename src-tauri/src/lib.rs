@@ -1,0 +1,419 @@
+//! GlimmerTeX: die gesamte Logik; die Oberfläche ruft nur diese Befehle auf.
+
+mod logparse;
+#[cfg(target_os = "macos")]
+mod menu;
+mod outline;
+mod project;
+mod system;
+mod templates;
+mod tex;
+#[cfg(test)]
+mod testutil;
+#[cfg(test)]
+mod tex_tests;
+
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{Manager, State, Theme, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+
+#[derive(Default)]
+struct AppState {
+    root: Mutex<Option<PathBuf>>,
+    compiling: AtomicBool,
+    cancel: Arc<AtomicBool>,
+    /// Datei aus der Kommandozeile oder vom Doppelklick.
+    pending: Mutex<Option<PathBuf>>,
+    material: AtomicBool,
+}
+
+#[derive(Serialize)]
+struct ProjectInfo {
+    root: String,
+    name: String,
+    tree: Vec<project::Node>,
+    /// Datei, die sofort geöffnet werden soll.
+    open_file: Option<String>,
+}
+
+#[derive(Serialize)]
+struct SystemInfo {
+    platform: &'static str,
+    accent: Option<String>,
+    material: bool,
+}
+
+fn root(state: &AppState) -> Result<PathBuf, String> {
+    state
+        .root
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or_else(|| "Kein Projekt geöffnet.".into())
+}
+
+fn checked(state: &AppState, path: &str) -> Result<PathBuf, String> {
+    project::inside(&root(state)?, Path::new(path))
+}
+
+/// Dateisystem- und Prozessarbeit nie auf dem UI-Thread.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn load(state: &AppState, path: &Path) -> Result<ProjectInfo, String> {
+    let path = dunce::canonicalize(path)
+        .map_err(|e| format!("„{}“ lässt sich nicht öffnen: {e}", path.display()))?;
+    let (dir, file) = if path.is_dir() {
+        let main = tex::root_file(&path, None);
+        (path, main)
+    } else {
+        let dir = path.parent().ok_or("Ungültiger Pfad")?.to_path_buf();
+        (dir, Some(path))
+    };
+    *state.root.lock().map_err(|e| e.to_string())? = Some(dir.clone());
+    Ok(ProjectInfo {
+        name: dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| dir.display().to_string()),
+        tree: project::tree(&dir),
+        root: dir.to_string_lossy().into_owned(),
+        open_file: file.map(|f| f.to_string_lossy().into_owned()),
+    })
+}
+
+#[tauri::command]
+async fn open_dialog(app: tauri::AppHandle, folder: bool) -> Result<Option<ProjectInfo>, String> {
+    blocking(move || {
+        let dialog = app.dialog().file();
+        let picked = if folder {
+            dialog.blocking_pick_folder()
+        } else {
+            dialog
+                .add_filter("LaTeX", &["tex", "bib", "sty", "cls"])
+                .blocking_pick_file()
+        };
+        match picked {
+            Some(p) => {
+                let p = p.into_path().map_err(|e| e.to_string())?;
+                load(&app.state(), &p).map(Some)
+            }
+            None => Ok(None),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn open_initial(app: tauri::AppHandle) -> Result<Option<ProjectInfo>, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let pending = state.pending.lock().map_err(|e| e.to_string())?.take();
+        pending.map(|p| load(&state, &p)).transpose()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn new_from_template(
+    app: tauri::AppHandle,
+    template: String,
+) -> Result<Option<ProjectInfo>, String> {
+    blocking(move || {
+        let Some(dir) = app
+            .dialog()
+            .file()
+            .set_title("Ordner für das neue Projekt wählen")
+            .blocking_pick_folder()
+        else {
+            return Ok(None);
+        };
+        let dir = dir.into_path().map_err(|e| e.to_string())?;
+        templates::create(&template, &dir)?;
+        load(&app.state(), &dir.join("main.tex")).map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_tree(state: State<'_, AppState>) -> Result<Vec<project::Node>, String> {
+    let root = root(&state)?;
+    blocking(move || Ok(project::tree(&root))).await
+}
+
+#[tauri::command]
+async fn read_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<project::FileContent, String> {
+    let path = checked(&state, &path)?;
+    blocking(move || project::read(&path)).await
+}
+
+#[tauri::command]
+async fn write_file(
+    state: State<'_, AppState>,
+    path: String,
+    content: String,
+    crlf: bool,
+    bom: bool,
+    expected: Option<u64>,
+) -> Result<u64, String> {
+    let path = checked(&state, &path)?;
+    blocking(move || project::write(&path, &content, crlf, bom, expected)).await
+}
+
+#[tauri::command]
+async fn create_file(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let root = root(&state)?;
+    let path = project::inside(&root, &root.join(name.trim()))?;
+    blocking(move || {
+        if path.exists() {
+            return Err("Die Datei gibt es schon.".into());
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&path, "").map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct Structure {
+    main: Option<String>,
+    /// Vorhandenes PDF eines früheren Laufs.
+    pdf: Option<String>,
+    headings: Vec<outline::Heading>,
+    symbols: outline::Symbols,
+}
+
+#[tauri::command]
+async fn structure(
+    state: State<'_, AppState>,
+    active: Option<String>,
+) -> Result<Structure, String> {
+    let root = root(&state)?;
+    let active = active.map(|a| checked(&state, &a)).transpose()?;
+    blocking(move || {
+        let main = tex::root_file(&root, active.as_deref());
+        let pdf = main
+            .as_deref()
+            .and_then(|m| {
+                let mut name = m.file_stem()?.to_os_string();
+                name.push(".pdf");
+                Some(m.parent()?.join(tex::BUILD_DIR).join(name))
+            })
+            .filter(|p| p.is_file())
+            .map(|p| p.to_string_lossy().into_owned());
+        Ok(Structure {
+            pdf,
+            headings: main
+                .as_deref()
+                .map(|m| outline::outline(m, &root))
+                .unwrap_or_default(),
+            symbols: outline::symbols(&root),
+            main: main.map(|m| m.to_string_lossy().into_owned()),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn detect_tex() -> Result<tex::TexInfo, String> {
+    blocking(|| Ok(tex::detect())).await
+}
+
+#[tauri::command]
+async fn compile(
+    app: tauri::AppHandle,
+    active: Option<String>,
+    engine: String,
+    shell_escape: bool,
+) -> Result<tex::CompileResult, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let root = root(&state)?;
+        let active = active.map(|a| checked(&state, &a)).transpose()?;
+        let main = tex::root_file(&root, active.as_deref())
+            .ok_or("Keine .tex-Datei mit \\documentclass gefunden.")?;
+        if state.compiling.swap(true, Ordering::SeqCst) {
+            return Err("Es wird bereits kompiliert.".into());
+        }
+        state.cancel.store(false, Ordering::SeqCst);
+        let result = tex::compile(&main, &engine, shell_escape, &state.cancel);
+        state.compiling.store(false, Ordering::SeqCst);
+        result
+    })
+    .await
+}
+
+#[tauri::command]
+fn cancel_compile(state: State<'_, AppState>) {
+    state.cancel.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn read_pdf(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    let path = checked(&state, &path)?;
+    blocking(move || {
+        std::fs::read(path)
+            .map(tauri::ipc::Response::new)
+            .map_err(|e| format!("PDF nicht lesbar: {e}"))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn export_pdf(app: tauri::AppHandle, pdf: String) -> Result<Option<String>, String> {
+    blocking(move || {
+        let source = checked(&app.state(), &pdf)?;
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "dokument.pdf".into());
+        let Some(target) = app
+            .dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("PDF", &["pdf"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let target = target.into_path().map_err(|e| e.to_string())?;
+        // Kopieren auf sich selbst würde die Datei leeren.
+        if dunce::canonicalize(&target).ok() != dunce::canonicalize(&source).ok() {
+            std::fs::copy(&source, &target).map_err(|e| format!("Export fehlgeschlagen: {e}"))?;
+        }
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn synctex_forward(
+    state: State<'_, AppState>,
+    source: String,
+    line: u32,
+    column: u32,
+    pdf: String,
+) -> Result<tex::PdfPosition, String> {
+    let source = checked(&state, &source)?;
+    let pdf = checked(&state, &pdf)?;
+    blocking(move || tex::forward(&source, line, column, &pdf)).await
+}
+
+#[tauri::command]
+async fn synctex_inverse(
+    state: State<'_, AppState>,
+    pdf: String,
+    page: u32,
+    x: f64,
+    y: f64,
+) -> Result<tex::SourcePosition, String> {
+    let pdf = checked(&state, &pdf)?;
+    blocking(move || tex::inverse(&pdf, page, x, y)).await
+}
+
+#[tauri::command]
+async fn system_info(state: State<'_, AppState>) -> Result<SystemInfo, String> {
+    let material = state.material.load(Ordering::SeqCst);
+    blocking(move || {
+        Ok(SystemInfo {
+            platform: std::env::consts::OS,
+            accent: system::accent_color(),
+            material,
+        })
+    })
+    .await
+}
+
+/// "light", "dark" oder "system" für Titelleiste und Fenstermaterial.
+#[tauri::command]
+fn set_window_theme(window: WebviewWindow, theme: String) -> Result<(), String> {
+    let theme = match theme.as_str() {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    };
+    window.set_theme(theme).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    system::apply_material(&window, theme);
+    Ok(())
+}
+
+pub fn run() {
+    let initial = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .filter(|p| p.exists());
+
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState {
+            pending: Mutex::new(initial),
+            ..AppState::default()
+        })
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                let applied = system::apply_material(&window, None);
+                app.state::<AppState>()
+                    .material
+                    .store(applied, Ordering::SeqCst);
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_dialog,
+            open_initial,
+            new_from_template,
+            list_tree,
+            read_file,
+            write_file,
+            create_file,
+            structure,
+            detect_tex,
+            compile,
+            cancel_compile,
+            read_pdf,
+            export_pdf,
+            synctex_forward,
+            synctex_inverse,
+            system_info,
+            set_window_theme
+        ]);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::handle);
+
+    let app = builder
+        .build(tauri::generate_context!())
+        .expect("GlimmerTeX konnte nicht starten");
+
+    app.run(|_app, _event| {
+        // macOS liefert per Doppelklick geöffnete Dateien als Ereignis.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &_event {
+            use tauri::Emitter;
+            if let Some(path) = urls.iter().find_map(|u| u.to_file_path().ok()) {
+                if let Ok(mut pending) = _app.state::<AppState>().pending.lock() {
+                    *pending = Some(path);
+                }
+                let _ = _app.emit("open-pending", ());
+            }
+        }
+    });
+}

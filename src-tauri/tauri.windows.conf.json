@@ -1,0 +1,16 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "GlimmerTeX",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 820,
+        "minHeight": 520,
+        "dragDropEnabled": false,
+        "transparent": true
+      }
+    ]
+  }
+}
