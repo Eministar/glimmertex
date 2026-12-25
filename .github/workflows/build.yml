@@ -123,7 +123,9 @@ jobs:
         run: |
           mkdir out
           for pattern in $FILES; do cp $pattern out/ 2>/dev/null || true; done
-          ls out/*.exe out/*.dmg 2>/dev/null
+          ls -l out
+          # Ohne Installer soll der Job scheitern (.exe bzw. .dmg).
+          compgen -G 'out/*.exe' > /dev/null || compgen -G 'out/*.dmg' > /dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
