@@ -1,5 +1,8 @@
 // Fluent System Icons von Microsoft: dieselbe Familie wie in Windows 11, auch unter macOS verfügbar.
 import add from '@fluentui/svg-icons/icons/add_16_regular.svg?raw';
+import branch from '@fluentui/svg-icons/icons/branch_16_regular.svg?raw';
+import refresh from '@fluentui/svg-icons/icons/arrow_clockwise_16_regular.svg?raw';
+import undo from '@fluentui/svg-icons/icons/arrow_undo_16_regular.svg?raw';
 import bold from '@fluentui/svg-icons/icons/text_bold_16_regular.svg?raw';
 import close from '@fluentui/svg-icons/icons/dismiss_16_regular.svg?raw';
 import document from '@fluentui/svg-icons/icons/document_16_regular.svg?raw';
@@ -20,7 +23,7 @@ import stop from '@fluentui/svg-icons/icons/stop_16_regular.svg?raw';
 import sync from '@fluentui/svg-icons/icons/arrow_sync_circle_16_regular.svg?raw';
 
 const ICONS = {
-  bold, close, document, export: exportPdf, fit, heading, insert, italic, list, math, minus, open, play,
+  bold, branch, refresh, undo, close, document, export: exportPdf, fit, heading, insert, italic, list, math, minus, open, play,
   plus: add, save, search, settings, stop, sync,
 };
 

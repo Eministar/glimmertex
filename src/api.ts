@@ -19,7 +19,30 @@ export interface CompileResult {
 export interface PdfPosition { page: number; x: number; y: number; width: number; height: number }
 export interface SystemInfo { platform: string; accent: string | null; material: boolean }
 
+export interface Change { path: string; old: string | null; kind: string }
+export interface GitStatus {
+  installed: boolean; root: string | null; branch: string | null; upstream: string | null;
+  ahead: number; behind: number; merging: boolean; changes: Change[];
+}
+export interface GitBranches { local: string[]; remote: string[] }
+export interface GitCommit {
+  hash: string; author: string; date: string; subject: string; refs: string;
+  graph: { column: number; lines: [number, number][] };
+}
+
 export const api = {
+  gitStatus: () => invoke<GitStatus>('git_status'),
+  gitDiff: (path: string, commit: string | null) => invoke<{ before: string; after: string }>('git_diff', { path, commit }),
+  gitCommit: (paths: string[], message: string, amend: boolean) => invoke<void>('git_commit', { paths, message, amend }),
+  gitRollback: (paths: string[]) => invoke<void>('git_rollback', { paths }),
+  gitResolve: (path: string, side: 'ours' | 'theirs' | 'done') => invoke<void>('git_resolve', { path, side }),
+  gitBranches: () => invoke<GitBranches>('git_branches'),
+  gitBranch: (action: string, name: string) => invoke<void>('git_branch', { action, name }),
+  gitSync: (action: 'fetch' | 'pull' | 'push' | 'init') => invoke<void>('git_sync', { action }),
+  gitLog: () => invoke<GitCommit[]>('git_log'),
+  gitCommitFiles: (commit: string) => invoke<string[]>('git_commit_files', { commit }),
+  gitClone: (url: string) => invoke<ProjectInfo | null>('git_clone', { url }),
+  gitSetup: () => invoke<string>('git_setup'),
   openDialog: (folder: boolean) => invoke<ProjectInfo | null>('open_dialog', { folder }),
   openInitial: () => invoke<ProjectInfo | null>('open_initial'),
   newFromTemplate: (template: string) => invoke<ProjectInfo | null>('new_from_template', { template }),

@@ -1,5 +1,5 @@
 import { TreeView, TreeViewItem } from '@winonweb/react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { basename, type Heading, type TreeNode } from './api';
 import { Icon } from './icons';
 
@@ -13,9 +13,13 @@ interface Props {
   headings: Heading[];
   onOpen: (path: string, line?: number) => void;
   onNewFile: () => void;
+  view: 'files' | 'commit';
+  onView: (view: 'files' | 'commit') => void;
+  changes: number;
+  commit: ReactNode;
 }
 
-export function Sidebar({ name, tree, active, main, headings, onOpen, onNewFile }: Props) {
+export function Sidebar({ name, tree, active, main, headings, onOpen, onNewFile, view, onView, changes, commit }: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const toggle = (path: string, open: boolean) => setExpanded((old) => {
@@ -43,6 +47,11 @@ export function Sidebar({ name, tree, active, main, headings, onOpen, onNewFile 
 
   return (
     <aside className="sidebar">
+      <div className="side-tabs" role="tablist">
+        <button role="tab" aria-selected={view === 'files'} onClick={() => onView('files')}>Projekt</button>
+        <button role="tab" aria-selected={view === 'commit'} onClick={() => onView('commit')}>Commit{changes > 0 && <span className="badge">{changes}</span>}</button>
+      </div>
+      {view === 'commit' ? commit : (<>
       <header className="pane-head">
         <span className="pane-title" title={name ?? ''}>{name ?? 'Projekt'}</span>
         <button className="icon-button" title="Neue Datei" onClick={onNewFile} disabled={!name}><Icon name="plus" /></button>
@@ -75,6 +84,7 @@ export function Sidebar({ name, tree, active, main, headings, onOpen, onNewFile 
           );
         })}
       </nav>
+      </>)}
     </aside>
   );
 }

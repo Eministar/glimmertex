@@ -179,4 +179,58 @@ button:focus-visible, .tab:focus-visible { outline: 2px solid var(--win-text-fil
 .place { color: var(--win-text-fill-color-secondary); }
 .log { padding: 8px 12px; font-size: 12px; white-space: pre-wrap; user-select: text; cursor: text; }
 
+/* Git */
+.side-tabs { display: flex; gap: 2px; padding: 4px 4px 0; }
+.side-tabs button, .change button, .commit-files button, .commits button {
+  font: var(--win-type-body); color: inherit; background: transparent; border: 0; border-radius: var(--win-corner-radius-control);
+}
+.side-tabs button { flex: 1; display: flex; justify-content: center; gap: 6px; padding: 4px; }
+.side-tabs button[aria-selected='true'] { background: var(--win-subtle-fill-color-secondary); font-weight: 600; }
+.commit { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.changes { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0 4px; list-style: none; }
+.change { display: flex; align-items: center; gap: 6px; padding-inline: 8px 0; min-height: 28px; }
+.change.all { padding-inline: 12px 4px; }
+.change input, .amend input { accent-color: var(--win-accent-fill-color-default); margin: 0; }
+.change-name { flex: 1; min-width: 0; text-align: start; padding: 2px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.change button.change-name:hover, .commit-files button:hover, .commits button:hover { background: var(--win-subtle-fill-color-secondary); }
+.change-name[data-kind='neu'], .change-name[data-kind='unversioniert'] { color: light-dark(#0f7b0f, #6ccb5f); }
+.change-name[data-kind='geändert'], .change-name[data-kind='umbenannt'] { color: var(--win-accent-text-fill-color-primary); }
+.change-name[data-kind='gelöscht'] { color: var(--win-text-fill-color-tertiary); text-decoration: line-through; }
+.change-name[data-kind='Konflikt'] { color: var(--win-system-fill-color-critical); }
+.change-dir { color: var(--win-text-fill-color-tertiary); font: var(--win-type-caption); }
+.commit-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid var(--win-divider-stroke-color-default); }
+.amend { display: flex; align-items: center; gap: 6px; font: var(--win-type-caption); }
+.commit-box textarea {
+  height: 96px; resize: vertical; padding: 6px 8px; font: var(--win-type-body); color: inherit; user-select: text;
+  background: var(--win-control-fill-color-default); border: 1px solid var(--win-control-stroke-color-default); border-radius: var(--win-corner-radius-control);
+}
+.commit-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.merge-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 4px 12px; color: var(--win-system-fill-color-critical); }
+.git-setup { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.git-setup p { margin: 0; color: var(--win-text-fill-color-secondary); }
+.branch-name { display: inline-block; max-width: 160px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
+.sync-count { margin-inline-start: 6px; font: var(--win-type-caption); }
+
+.diff { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.diff-body { flex: 1; min-height: 0; overflow: auto; user-select: text; border-top: 1px solid var(--win-divider-stroke-color-default); }
+.diff-body .cm-scroller { font-family: 'Cascadia Mono', 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; }
+.diff-body .cm-gutters { background: transparent; border: 0; color: var(--win-text-fill-color-tertiary); }
+.diff-body .cm-mergeViewEditor + .cm-mergeViewEditor { border-inline-start: 1px solid var(--win-divider-stroke-color-default); }
+.diff-body .cm-merge-a .cm-changedLine, .diff-body .cm-deletedChunk { background: color-mix(in srgb, #f85149 14%, transparent); }
+.diff-body .cm-merge-b .cm-changedLine { background: color-mix(in srgb, #3fb950 16%, transparent); }
+.diff-body .cm-merge-a .cm-changedText { background: color-mix(in srgb, #f85149 30%, transparent); }
+.diff-body .cm-merge-b .cm-changedText { background: color-mix(in srgb, #3fb950 34%, transparent); }
+.diff-body .cm-collapsedLines { background: var(--win-subtle-fill-color-secondary); color: var(--win-text-fill-color-secondary); }
+
+.gitlog { display: flex; height: 240px; border-top: 1px solid var(--win-divider-stroke-color-default); }
+.commits, .commit-files { margin: 0; padding: 0 4px; list-style: none; overflow: auto; }
+.commits { flex: 1; min-width: 0; }
+.commit-files { width: 260px; padding-block: 4px; border-inline-start: 1px solid var(--win-divider-stroke-color-default); }
+.commit-files button { width: 100%; text-align: start; padding: 2px 8px; }
+.problems .commits button { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px 132px; align-items: center; gap: 8px; width: 100%; height: 24px; padding: 0 4px; text-align: start; white-space: nowrap; }
+.commits button[aria-pressed='true'] { background: var(--win-subtle-fill-color-secondary); }
+.commits .subject, .commits .place { overflow: hidden; text-overflow: ellipsis; }
+.ref { margin-inline-end: 6px; padding: 0 5px; border-radius: 4px; font: var(--win-type-caption); border: 1px solid var(--win-control-stroke-color-default); color: var(--win-accent-text-fill-color-primary); }
+.commits svg { display: block; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 1ms !important; } }

@@ -9,6 +9,11 @@ import { flushSync } from 'react-dom';
 import {
   api, basename, type Diagnostic, type ProjectInfo, type Structure, type SystemInfo, type TexInfo,
 } from './api';
+import { BranchMenu } from './BranchMenu';
+import { CommitPanel } from './CommitPanel';
+import { DiffView, type DiffData } from './DiffView';
+import { GitLog } from './GitLog';
+import { useGit } from './useGit';
 import { insertBlock, wrap } from './editor';
 import { Icon } from './icons';
 import { PdfView, type Highlight } from './PdfView';
@@ -25,6 +30,8 @@ const EMPTY: Structure = { main: null, pdf: null, headings: [], symbols: { label
 interface Question {
   heading: string;
   body?: ReactNode;
+  label?: string;
+  placeholder?: string;
   primary: string;
   secondary?: string;
   close: string;
@@ -51,13 +58,15 @@ export function App() {
   const [status, setStatus] = useState('Bereit');
   const [pdf, setPdf] = useState<{ path: string | null; version: number }>({ path: null, version: 0 });
   const [highlight, setHighlight] = useState<Highlight | null>(null);
-  const [panel, setPanel] = useState<{ open: boolean; view: 'problems' | 'log' }>({ open: false, view: 'problems' });
+  const [panel, setPanel] = useState<{ open: boolean; view: 'problems' | 'log' | 'git' }>({ open: false, view: 'problems' });
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const fileName = useRef('');
   const dialog = useRef<WinContentDialog>(null);
   const [dialogKey, setDialogKey] = useState(0);
   const compilingRef = useRef(false);
+  const [side, setSide] = useState<'files' | 'commit'>('files');
+  const [diff, setDiff] = useState<DiffData | null>(null);
   const again = useRef(false);
 
   const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
@@ -70,7 +79,7 @@ export function App() {
 
   const documents = useDocuments({
     onError: report,
-    onSaved: () => { void refreshStructure(); if (autoRef.current) void compile(); },
+    onSaved: () => { void refreshStructure(); void git.refresh(); if (autoRef.current) void compile(); },
     onConflict: async (name) => {
       const result = await choose({
         heading: `„${name}“ wurde außerhalb geändert`,
@@ -98,7 +107,34 @@ export function App() {
     }
   };
 
-  const openFile = (path: string, line?: number) => documents.open(path, line).catch(report);
+  const openFile = (path: string, line?: number) => {
+    setDiff(null);
+    return documents.open(path, line).catch(report);
+  };
+
+  const git = useGit({
+    before: () => documents.saveAll(),
+    after: async () => {
+      setDiff(null);
+      await documents.refresh().catch(report);
+      await api.listTree().then((tree) => setProject((old) => old && { ...old, tree })).catch(() => {});
+      await refreshStructure();
+    },
+    onError: report,
+    onStatus: setStatus,
+  });
+
+  const showDiff = async (path: string, commit: string | null = null) => {
+    try {
+      await documents.saveAll();
+      const texts = await api.gitDiff(path, commit);
+      setDiff({ ...texts, path, title: `${basename(path)}: ${commit ? commit.slice(0, 7) : 'lokale Änderungen'}` });
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const showCommit = () => { setSide('commit'); void git.refresh(); };
 
   const showProject = async (info: ProjectInfo | null) => {
     if (!info) return;
@@ -107,7 +143,9 @@ export function App() {
     setDiagnostics([]);
     setLog('');
     setStatus('Bereit');
+    setDiff(null);
     if (info.open_file) await documents.open(info.open_file);
+    void git.refresh();
     const next = await refreshStructure();
     setPdf((old) => ({ path: next?.pdf ?? null, version: old.version + 1 }));
   };
@@ -157,6 +195,7 @@ export function App() {
         if (!result.ok) setPanel({ open: true, view: 'problems' });
       }
       await refreshStructure();
+      void git.refresh();
       const tree = await api.listTree();
       setProject((old) => old && { ...old, tree });
     } catch (e) {
@@ -204,7 +243,7 @@ export function App() {
 
   const newFile = async () => {
     fileName.current = '';
-    const ok = await ask({ heading: 'Neue Datei', primary: 'Anlegen', close: 'Abbrechen', body: 'file' });
+    const ok = await ask({ heading: 'Neue Datei', primary: 'Anlegen', close: 'Abbrechen', body: 'text', label: 'Dateiname', placeholder: 'kapitel.tex' });
     const name = fileName.current.trim();
     if (!ok || !name) return;
     try {
@@ -271,9 +310,29 @@ export function App() {
     }));
   };
 
+  const confirm = (heading: string, body: string, primary: string) => ask({ heading, body, primary, close: 'Abbrechen' });
+
+  const askText = async (heading: string, label: string, placeholder: string) => {
+    fileName.current = '';
+    const ok = await ask({ heading, primary: 'OK', close: 'Abbrechen', body: 'text', label, placeholder });
+    return ok ? fileName.current.trim() : '';
+  };
+
+  const newBranch = async () => {
+    const name = await askText('Neuer Zweig', 'Name', 'mein-thema');
+    if (name) await git.run('Zweig anlegen', () => api.gitBranch('create', name));
+  };
+
+  const cloneRepository = async () => {
+    const url = await askText('Repository klonen', 'Adresse', 'https://github.com/name/projekt.git');
+    if (!url) return;
+    setStatus('Klone …');
+    await switchProject(() => api.gitClone(url));
+  };
+
   // Ereignisse von Tastatur, Menü und Fenster brauchen immer den aktuellen Stand.
-  const actions = useRef({ compile, save, openDialog, exportPdf, showInPdf, switchProject, documents, project });
-  actions.current = { compile, save, openDialog, exportPdf, showInPdf, switchProject, documents, project };
+  const actions = useRef({ compile, save, openDialog, exportPdf, showInPdf, switchProject, documents, project, git, showCommit });
+  actions.current = { compile, save, openDialog, exportPdf, showInPdf, switchProject, documents, project, git, showCommit };
 
   useEffect(() => {
     api.systemInfo().then((info) => {
@@ -295,6 +354,9 @@ export function App() {
       else if (id === 'compile') void a.compile();
       else if (id === 'export') void a.exportPdf();
       else if (id === 'sync') void a.showInPdf();
+      else if (id === 'commit') a.showCommit();
+      else if (id === 'pull') void a.git.run('Aktualisieren', () => api.gitSync('pull'));
+      else if (id === 'push') void a.git.run('Push', () => api.gitSync('push'));
       else if (id === 'quit') void getCurrentWindow().close();
     };
 
@@ -308,6 +370,8 @@ export function App() {
       else if (mod && !event.altKey && key === 's') id = 'save';
       else if (mod && !event.altKey && key === 'o') id = event.shiftKey ? 'open-folder' : 'open-file';
       else if (mod && !event.altKey && key === 'e') id = 'export';
+      else if (mod && !event.altKey && key === 'k') id = event.shiftKey ? 'push' : 'commit';
+      else if (mod && !event.altKey && key === 't') id = 'pull';
       else if (mod && key === 'p') { event.preventDefault(); return; }
       if (!id) return;
       event.preventDefault();
@@ -320,6 +384,7 @@ export function App() {
       const a = actions.current;
       if (!a.project) return;
       a.documents.refresh().catch(report);
+      void a.git.refresh();
       api.listTree().then((tree) => setProject((old) => old && { ...old, tree })).catch(() => {});
     };
     const blur = () => { actions.current.documents.saveAll().catch(report); };
@@ -379,6 +444,7 @@ export function App() {
           <MenuFlyout slot="flyout" label="Öffnen">
             <MenuFlyoutItem accelerator={`${mod}O`} onClick={() => openDialog(false)}>Datei öffnen …</MenuFlyoutItem>
             <MenuFlyoutItem accelerator={`${mod}⇧O`.replace('Strg+⇧', 'Strg+Umschalt+')} onClick={() => openDialog(true)}>Ordner öffnen …</MenuFlyoutItem>
+            <MenuFlyoutItem onClick={() => void cloneRepository()}>Git-Repository klonen …</MenuFlyoutItem>
             <MenuFlyoutSeparator />
             <MenuFlyoutSubItem text="Neu aus Vorlage">
               {TEMPLATES.map(([id, label]) => <MenuFlyoutItem key={id} onClick={() => fromTemplate(id)}>{label}</MenuFlyoutItem>)}
@@ -419,6 +485,7 @@ export function App() {
           </MenuFlyout>
         <Button appearance="subtle" title="Suchen und Ersetzen" disabled={noEditor} onClick={documents.openSearch}><Icon name="search" /> <span className="label">Suchen</span></Button>
         <span className="spacer" />
+        <BranchMenu git={git} mod={mod} onCommit={showCommit} onNewBranch={() => void newBranch()} onError={report} />
         {compiling && <ProgressRing className="ring" />}
         {compiling ? (
           <Button onClick={() => void api.cancelCompile()}><Icon name="stop" /> <span className="label">Abbrechen</span></Button>
@@ -503,17 +570,22 @@ export function App() {
 
       <main className="workspace">
         <Sidebar name={project?.name ?? null} tree={project?.tree ?? []} active={active} main={structure.main}
-          headings={structure.headings} onOpen={openFile} onNewFile={() => void newFile()} />
+          headings={structure.headings} onOpen={openFile} onNewFile={() => void newFile()}
+          view={side} onView={(v) => (v === 'commit' ? showCommit() : setSide(v))} changes={git.status?.changes.length ?? 0}
+          commit={<CommitPanel git={git} confirm={confirm} onDiff={(path) => void showDiff(path)} onOpen={(path) => void openFile(path)} />} />
         <GridSplitter aria-label="Breite der Seitenleiste" thumbVisible={false} />
         <section className="editor-pane">
-          <div className="editor" ref={documents.attach} hidden={!active} />
-          {!active && (
+          <div className="editor" ref={documents.attach} hidden={!active || !!diff} />
+          {diff && <DiffView diff={diff} onClose={() => setDiff(null)}
+            onOpen={() => { if (git.status?.root) void openFile(`${git.status.root}/${diff.path}`); }} />}
+          {!active && !diff && (
             <div className="welcome">
               <h1>GlimmerTeX</h1>
               <p>Öffne ein Projekt oder beginne mit einer Vorlage.</p>
               <div className="row">
                 <Button appearance="accent" onClick={() => openDialog(true)}>Ordner öffnen</Button>
                 <Button onClick={() => openDialog(false)}>Datei öffnen</Button>
+                <Button onClick={() => void cloneRepository()}>Git klonen</Button>
               </div>
               <div className="row">
                 {TEMPLATES.map(([id, label]) => <Button key={id} appearance="subtle" onClick={() => fromTemplate(id)}>{label}</Button>)}
@@ -527,8 +599,9 @@ export function App() {
       </main>
 
       <Problems diagnostics={diagnostics} log={log} status={status} open={panel.open} view={panel.view}
-        onToggle={(open) => setPanel((p) => ({ ...p, open }))} onView={(v) => setPanel((p) => ({ ...p, view: v }))} onJump={jump}>
-        {active && (
+        onToggle={(open) => setPanel((p) => ({ ...p, open }))} onView={(v) => { setPanel((p) => ({ ...p, view: v })); git.showLog(v === 'git'); }} onJump={jump}
+        git={git.status?.root ? <GitLog commits={git.commits} onDiff={(path, commit) => void showDiff(path, commit)} onError={report} /> : undefined}>
+        {active && !diff && (
           <>
             <span>Zeile {documents.cursor.line}, Spalte {documents.cursor.column}</span>
             <span>{tabs.find((t) => t.path === active)?.crlf ? 'Windows (CRLF)' : 'Unix (LF)'}</span>
@@ -539,9 +612,9 @@ export function App() {
 
       <ContentDialog ref={dialog} heading={question?.heading ?? ''} primaryButtonText={question?.primary ?? ''}
         secondaryButtonText={question?.secondary ?? ''}
-        closeButtonText={question?.close ?? ''} defaultButton={question?.body === 'file' ? 'primary' : 'close'}>
-        {question?.body === 'file'
-          ? <TextBox key={dialogKey} header="Dateiname" placeholder="kapitel.tex" onInput={(e) => { fileName.current = e.currentTarget.value; }} />
+        closeButtonText={question?.close ?? ''} defaultButton={question?.body === 'text' ? 'primary' : 'close'}>
+        {question?.body === 'text'
+          ? <TextBox key={dialogKey} header={question.label} placeholder={question.placeholder} onInput={(e) => { fileName.current = e.currentTarget.value; }} />
           : question?.body}
       </ContentDialog>
     </div>

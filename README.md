@@ -12,6 +12,13 @@ Ein einfacher, schneller LaTeX-Editor für Windows 11 und macOS. Kostenlos und l
 - Vorlagen: Artikel, Seminararbeit, Jugend forscht
 - Hell und Dunkel, Akzentfarbe, Mica (Windows 11) bzw. Vibrancy (macOS)
 
+## Git
+
+Braucht das installierte `git` (macOS bietet die Installation an). Commit mit Dateiauswahl und Amend, Diff nebeneinander,
+Zurücksetzen, Zweige anlegen, wechseln und mergen, Konflikte lösen, Fetch, Pull, Push, Klonen und ein Log mit Graph.
+Anmeldungen übernimmt der Credential-Helper von Git; GlimmerTeX speichert keine Passwörter.
+Noch nicht dabei: Stash, Rebase, Cherry-Pick und Blame.
+
 ## Voraussetzung
 
 Ohne TeX richtet GlimmerTeX auf Wunsch selbst [TinyTeX](https://yihui.org/tinytex/) ein und lädt fehlende Pakete nach.

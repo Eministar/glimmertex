@@ -58,6 +58,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &item("sync", "Im PDF zeigen", "CmdOrCtrl+Alt+J")?,
         ],
     )?;
+    let git = Submenu::with_items(
+        app,
+        "Git",
+        true,
+        &[
+            &item("commit", "Commit …", "CmdOrCtrl+K")?,
+            &item("push", "Push", "CmdOrCtrl+Shift+K")?,
+            &item("pull", "Projekt aktualisieren", "CmdOrCtrl+T")?,
+        ],
+    )?;
     let window = Submenu::with_items(
         app,
         "Fenster",
@@ -68,7 +78,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &PredefinedMenuItem::fullscreen(app, None)?,
         ],
     )?;
-    Menu::with_items(app, &[&name, &file, &edit, &tex, &window])
+    Menu::with_items(app, &[&name, &file, &edit, &tex, &git, &window])
 }
 
 pub fn handle(app: &AppHandle, event: MenuEvent) {

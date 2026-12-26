@@ -6,9 +6,11 @@ interface Props {
   log: string;
   status: string;
   open: boolean;
-  view: 'problems' | 'log';
+  view: 'problems' | 'log' | 'git';
+  /** Git-Log; fehlt, wenn der Ordner kein Repository ist. */
+  git?: ReactNode;
   onToggle: (open: boolean) => void;
-  onView: (view: 'problems' | 'log') => void;
+  onView: (view: 'problems' | 'log' | 'git') => void;
   onJump: (diagnostic: Diagnostic) => void;
   /** Angaben rechts in der Statusleiste. */
   children?: ReactNode;
@@ -17,9 +19,9 @@ interface Props {
 const ORDER = { error: 0, warning: 1, box: 2 };
 const LABEL = { error: 'Fehler', warning: 'Warnung', box: 'Satz' };
 
-export function Problems({ diagnostics, log, status, open, view, onToggle, onView, onJump, children }: Props) {
+export function Problems({ diagnostics, log, status, open, view, onToggle, onView, onJump, git, children }: Props) {
   const count = (s: Diagnostic['severity']) => diagnostics.filter((d) => d.severity === s).length;
-  const select = (next: 'problems' | 'log') => { onView(next); onToggle(!open || view !== next); };
+  const select = (next: 'problems' | 'log' | 'git') => { onView(next); onToggle(!open || view !== next); };
   return (
     <section className="problems" data-open={open}>
       <header className="problems-head">
@@ -29,6 +31,7 @@ export function Problems({ diagnostics, log, status, open, view, onToggle, onVie
           <span className="count warning" data-zero={!count('warning')}>{count('warning')} {count('warning') === 1 ? 'Warnung' : 'Warnungen'}</span>
         </button>
         <button aria-pressed={open && view === 'log'} onClick={() => select('log')}>Log</button>
+        {git && <button aria-pressed={open && view === 'git'} onClick={() => select('git')}>Git</button>}
         <span className="status" role="status">{status}</span>
         <span className="file-info">{children}</span>
       </header>
@@ -46,6 +49,7 @@ export function Problems({ diagnostics, log, status, open, view, onToggle, onVie
           ))}
         </ul>
       )}
+      {open && view === 'git' && git}
       {open && view === 'log' && (
         <pre className="log" ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }}>{log || 'Noch kein Log.'}</pre>
       )}

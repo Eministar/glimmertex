@@ -1,5 +1,6 @@
 //! GlimmerTeX: die gesamte Logik; die Oberfläche ruft nur diese Befehle auf.
 
+mod git;
 mod install;
 mod logparse;
 #[cfg(target_os = "macos")]
@@ -428,6 +429,124 @@ async fn synctex_inverse(
     blocking(move || tex::inverse(&pdf, page, x, y)).await
 }
 
+/// Git-Befehle arbeiten immer im geöffneten Projekt.
+async fn in_project<T: Send + 'static>(
+    state: &AppState,
+    work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let root = root(state)?;
+    blocking(move || work(&root)).await
+}
+
+#[tauri::command]
+async fn git_status(state: State<'_, AppState>) -> Result<git::Status, String> {
+    in_project(&state, git::status).await
+}
+
+#[tauri::command]
+async fn git_diff(
+    state: State<'_, AppState>,
+    path: String,
+    commit: Option<String>,
+) -> Result<git::Diff, String> {
+    in_project(&state, move |d| git::diff(d, &path, commit.as_deref())).await
+}
+
+#[tauri::command]
+async fn git_commit(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    message: String,
+    amend: bool,
+) -> Result<(), String> {
+    in_project(&state, move |d| git::commit(d, &paths, &message, amend)).await
+}
+
+#[tauri::command]
+async fn git_rollback(state: State<'_, AppState>, paths: Vec<String>) -> Result<(), String> {
+    in_project(&state, move |d| git::rollback(d, &paths)).await
+}
+
+#[tauri::command]
+async fn git_resolve(state: State<'_, AppState>, path: String, side: String) -> Result<(), String> {
+    in_project(&state, move |d| git::resolve(d, &path, &side)).await
+}
+
+#[tauri::command]
+async fn git_branches(state: State<'_, AppState>) -> Result<git::Branches, String> {
+    in_project(&state, git::branches).await
+}
+
+#[tauri::command]
+async fn git_branch(
+    state: State<'_, AppState>,
+    action: String,
+    name: String,
+) -> Result<(), String> {
+    in_project(&state, move |d| git::branch(d, &action, &name)).await
+}
+
+/// "fetch", "pull", "push" oder "init".
+#[tauri::command]
+async fn git_sync(state: State<'_, AppState>, action: String) -> Result<(), String> {
+    in_project(&state, move |d| match action.as_str() {
+        "fetch" => git::fetch(d),
+        "pull" => git::pull(d),
+        "push" => git::push(d),
+        "init" => git::init(d),
+        _ => Err("Unbekannte Aktion.".into()),
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_log(state: State<'_, AppState>) -> Result<Vec<git::Commit>, String> {
+    in_project(&state, git::log).await
+}
+
+#[tauri::command]
+async fn git_commit_files(
+    state: State<'_, AppState>,
+    commit: String,
+) -> Result<Vec<String>, String> {
+    in_project(&state, move |d| git::commit_files(d, &commit)).await
+}
+
+/// Fragt nach dem Zielordner und öffnet das geklonte Projekt.
+#[tauri::command]
+async fn git_clone(app: tauri::AppHandle, url: String) -> Result<Option<ProjectInfo>, String> {
+    blocking(move || {
+        let Some(parent) = app
+            .dialog()
+            .file()
+            .set_title("Ordner wählen, in den geklont wird")
+            .blocking_pick_folder()
+        else {
+            return Ok(None);
+        };
+        let parent = parent.into_path().map_err(|e| e.to_string())?;
+        let dir = git::clone(&url, &parent)?;
+        let info = load(&app.state(), &dir)?;
+        remember(&app, &dir);
+        Ok(Some(info))
+    })
+    .await
+}
+
+/// macOS bringt Git mit den Entwicklerwerkzeugen; sonst hilft die Webseite.
+#[tauri::command]
+fn git_setup() -> Result<String, String> {
+    if cfg!(target_os = "macos") {
+        tex::command(Path::new("/usr/bin/xcode-select"))
+            .arg("--install")
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok("Folge dem Fenster von macOS und suche danach erneut.".into())
+    } else {
+        Ok("Lade Git von https://git-scm.com/downloads, installiere es und suche erneut.".into())
+    }
+}
+
 #[derive(Serialize)]
 struct UpdateInfo {
     version: String,
@@ -557,7 +676,19 @@ pub fn run() {
             system_info,
             set_window_theme,
             check_update,
-            install_update
+            install_update,
+            git_status,
+            git_diff,
+            git_commit,
+            git_rollback,
+            git_resolve,
+            git_branches,
+            git_branch,
+            git_sync,
+            git_log,
+            git_commit_files,
+            git_clone,
+            git_setup
         ]);
 
     #[cfg(target_os = "macos")]
