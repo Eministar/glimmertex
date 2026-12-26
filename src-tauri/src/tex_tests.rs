@@ -207,3 +207,30 @@ fn installs_tinytex() {
     crate::install::install_files(&["siunitx.sty".into()], &cancel, &|_| {}).unwrap();
     assert!(build(&dir, "pdflatex").ok);
 }
+
+/// Ein echtes Dokument wie in der App übersetzen und Pakete nachladen:
+/// `GLIMMERTEX_DOC=/pfad/main.tex cargo test builds_document -- --ignored`
+#[test]
+#[ignore = "braucht ein Dokument und das eigene TinyTeX"]
+fn builds_document() {
+    let Some(main) = std::env::var_os("GLIMMERTEX_DOC") else {
+        return;
+    };
+    let main = std::path::PathBuf::from(main);
+    let cancel = AtomicBool::new(false);
+    let mut tried = std::collections::BTreeSet::new();
+    loop {
+        let result = tex::compile(&main, "auto", false, &cancel).unwrap();
+        println!("{} ok={}", result.engine, result.ok);
+        let missing: Vec<String> = tex::missing_files(&result.log)
+            .into_iter()
+            .filter(|f| tried.insert(f.clone()))
+            .collect();
+        if result.ok {
+            break;
+        }
+        println!("fehlt: {missing:?}");
+        assert!(!missing.is_empty(), "{:#?}", result.diagnostics);
+        crate::install::install_files(&missing, &cancel, &|l| println!("{l}")).unwrap();
+    }
+}

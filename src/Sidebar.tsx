@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { basename, type Heading, type TreeNode } from './api';
 import { Icon } from './icons';
 
-const TEXT_FILES = /\.(tex|bib|sty|cls|txt|md|bst|ltx|def|cfg|csv|dat)$/i;
+const TEXT_FILES = /\.(tex|bib|sty|cls|txt|md|bst|ltx|def|cfg|csv|dat|tikz|pgf|bbx|cbx|lbx|ldf|clo|ist|fd|lco|json|yml|yaml|gitignore|py|r)$/i;
 
 interface Props {
   name: string | null;

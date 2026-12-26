@@ -18,7 +18,7 @@ import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
 import { useDocuments } from './useDocuments';
 
-const ENGINES = [['pdflatex', 'pdfLaTeX'], ['xelatex', 'XeLaTeX'], ['lualatex', 'LuaLaTeX']] as const;
+const ENGINES = [['auto', 'Automatisch'], ['pdflatex', 'pdfLaTeX'], ['xelatex', 'XeLaTeX'], ['lualatex', 'LuaLaTeX']] as const;
 const TEMPLATES = [['artikel', 'Artikel'], ['seminararbeit', 'Seminararbeit'], ['jugend-forscht', 'Jugend forscht']] as const;
 const EMPTY: Structure = { main: null, pdf: null, headings: [], symbols: { labels: [], citations: [] } };
 
@@ -35,7 +35,7 @@ export function App() {
   const [structure, setStructure] = useState<Structure>(EMPTY);
   const [tex, setTex] = useState<TexInfo | null>(null);
   const [system, setSystem] = useState<SystemInfo | null>(null);
-  const [engine, setEngine] = useState(() => stored('engine', 'pdflatex'));
+  const [engine, setEngine] = useState(() => stored('engine', 'auto'));
   const [auto, setAuto] = useState(() => stored('auto', 'off') === 'on');
   const [shellEscape, setShellEscape] = useState(false);
   const [theme, setThemeState] = useState<Theme>(savedTheme);
@@ -329,6 +329,7 @@ export function App() {
     const unlisten = [
       listen<string>('menu', (e) => command(e.payload)),
       listen<string>('tex-progress', (e) => setTexStep((old) => (old === null ? old : e.payload))),
+      listen<string>('compile-progress', (e) => { if (compilingRef.current) setStatus(e.payload); }),
       listen('open-pending', () => void actions.current.switchProject(api.openInitial)),
       getCurrentWindow().onCloseRequested(async (event) => {
         try {

@@ -234,6 +234,16 @@ fn valid_file(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
+/// Suchmuster für `tlmgr search --file`; None bei verdächtigen Namen.
+fn pattern(missing: &str) -> Option<String> {
+    if let Some(font) = missing.strip_prefix("font:") {
+        let name: String = font.chars().filter(|c| *c != ' ').collect();
+        let ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        return ok.then(|| format!("/{name}(-Regular)?\\.(otf|ttf)$"));
+    }
+    valid_file(missing).then(|| format!("/{}$", missing.replace('.', "\\.")))
+}
+
 /// Liest aus der Ausgabe von `tlmgr search --file` die Paketnamen.
 fn packages_in(output: &str) -> impl Iterator<Item = String> + '_ {
     output.lines().filter_map(|line| {
@@ -251,10 +261,16 @@ pub fn install_files(
     let tool =
         tlmgr().ok_or("Nachinstallieren geht nur mit dem TeX, das GlimmerTeX eingerichtet hat.")?;
     let mut packages = Vec::new();
-    for file in files.iter().filter(|f| valid_file(f)) {
-        progress(&format!("Suche das Paket zu {file} …"));
+    for (file, pattern) in files.iter().filter_map(|f| Some((f, pattern(f)?))) {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Installation abgebrochen.".into());
+        }
+        progress(&format!(
+            "Suche das Paket zu {} …",
+            file.trim_start_matches("font:")
+        ));
         let out = tex::command(&tool)
-            .args(["search", "--global", "--file", &format!("/{file}")])
+            .args(["search", "--global", "--file", &pattern])
             .env("PATH", tex::path_with(&tool))
             .output()
             .map_err(|e| format!("tlmgr: {e}"))?;

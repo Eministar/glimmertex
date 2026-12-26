@@ -200,6 +200,127 @@ fn has_documentclass(content: &str) -> bool {
     })
 }
 
+/// Pakete und Befehle, die nur mit XeTeX bzw. LuaTeX gehen.
+const XE_ONLY: [&str; 3] = ["{xeCJK}", "{xltxtra}", "\\XeTeX"];
+const UNICODE: [&str; 5] = [
+    "{fontspec}",
+    "{unicode-math}",
+    "{polyglossia}",
+    "{luacode}",
+    "\\directlua",
+];
+
+/// Quelltext der Hauptdatei samt eingebundener eigener Dateien, ohne Kommentare.
+fn sources(root: &Path) -> String {
+    let dir = root.parent().unwrap_or_else(|| Path::new("."));
+    let mut queue = vec![root.to_path_buf()];
+    let mut seen = BTreeSet::new();
+    let mut text = String::new();
+    while let Some(file) = queue.pop() {
+        if seen.len() > 200 || !seen.insert(file.clone()) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&file) else {
+            continue;
+        };
+        for line in content.lines() {
+            let code = strip_comment(line);
+            for (command, ext) in [
+                ("\\input{", "tex"),
+                ("\\include{", "tex"),
+                ("\\usepackage{", "sty"),
+                ("\\documentclass{", "cls"),
+            ] {
+                for rest in code.split(command).skip(1) {
+                    let name = rest.split('}').next().unwrap_or("");
+                    let mut path = dir.join(name);
+                    if path.extension().is_none() {
+                        path.set_extension(ext);
+                    }
+                    queue.push(path);
+                }
+            }
+            text.push_str(code);
+            text.push('\n');
+        }
+    }
+    text
+}
+
+fn strip_comment(line: &str) -> &str {
+    let mut escaped = false;
+    for (i, c) in line.char_indices() {
+        if c == '%' && !escaped {
+            return &line[..i];
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    line
+}
+
+/// Welches Programm übersetzt? Ein "% !TeX program" gewinnt immer. Braucht das
+/// Dokument Unicode-Schriften, wird pdfLaTeX durch LuaLaTeX ersetzt.
+pub fn choose_engine(root: &Path, selected: &str) -> &'static str {
+    let content = fs::read_to_string(root).unwrap_or_default();
+    let wanted = magic(&content, "program").map(|p| p.to_ascii_lowercase());
+    match wanted.as_deref().unwrap_or(selected) {
+        "xelatex" => return "xelatex",
+        "lualatex" => return "lualatex",
+        "pdflatex" if wanted.is_some() => return "pdflatex",
+        _ => {}
+    }
+    let text = sources(root);
+    if XE_ONLY.iter().any(|m| text.contains(m)) {
+        "xelatex"
+    } else if UNICODE.iter().any(|m| text.contains(m)) {
+        "lualatex"
+    } else {
+        "pdflatex"
+    }
+}
+
+/// Dateien und Schriften ("font:Name"), die TeX im letzten Lauf vermisst hat.
+pub fn missing_files(log: &str) -> Vec<String> {
+    let between = |line: &str, start: &str, end: char| -> Option<String> {
+        let rest = &line[line.find(start)? + start.len()..];
+        Some(rest[..rest.find(end)?].to_string())
+    };
+    let mut found = BTreeSet::new();
+    for line in log.lines() {
+        if let Some(file) = between(line, "File `", '\'')
+            .filter(|_| line.contains("not found"))
+            .or_else(|| between(line, "I can't find file `", '\''))
+            .or_else(|| {
+                line.split("I couldn't open style file ")
+                    .nth(1)?
+                    .split_whitespace()
+                    .next()
+                    .map(str::to_string)
+            })
+        {
+            found.insert(file);
+        }
+        if let Some(font) = between(line, "The font \"", '"').filter(|_| line.contains("cannot")) {
+            found.insert(format!("font:{font}"));
+        }
+        if line.contains("mktextfm ") {
+            if let Some(name) = line
+                .split("mktextfm ")
+                .nth(1)
+                .and_then(|r| r.split_whitespace().next())
+            {
+                found.insert(format!("{name}.tfm"));
+            }
+        }
+        if let Some(language) =
+            between(line, "Unknown option '", '\'').filter(|_| line.contains("babel"))
+        {
+            found.insert(format!("{language}.ldf"));
+        }
+    }
+    found.into_iter().collect()
+}
+
 /// Welche Datei wird übersetzt, wenn `active` im Editor offen ist?
 pub fn root_file(project_root: &Path, active: Option<&Path>) -> Option<PathBuf> {
     if let Some(active) = active {
@@ -218,6 +339,24 @@ pub fn root_file(project_root: &Path, active: Option<&Path>) -> Option<PathBuf> 
             }
             if active.extension().is_some_and(|e| e == "tex") && has_documentclass(&content) {
                 return Some(active.to_path_buf());
+            }
+        }
+        // Ein Kapitel: die nächste Hauptdatei in den Ordnern darüber.
+        for dir in active.ancestors().skip(1) {
+            if project::inside(project_root, dir).is_err() {
+                break;
+            }
+            let mut here: Vec<PathBuf> = fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "tex"))
+                .filter(|p| fs::read_to_string(p).is_ok_and(|c| has_documentclass(&c)))
+                .collect();
+            here.sort_by_key(|p| (p.file_name().is_none_or(|n| n != "main.tex"), p.clone()));
+            if let Some(found) = here.into_iter().next() {
+                return Some(found);
             }
         }
     }
@@ -311,19 +450,11 @@ pub fn compile(
         .and_then(|n| n.to_str())
         .ok_or("Ungültiger Dateiname")?;
 
-    let content = fs::read_to_string(root).unwrap_or_default();
-    let engine = magic(&content, "program")
-        .map(|p| p.to_ascii_lowercase())
-        .unwrap_or_else(|| engine.to_string());
-    let mode = match engine.as_str() {
+    let engine = choose_engine(root, engine);
+    let mode = match engine {
         "xelatex" => "-pdfxe",
         "lualatex" => "-pdflua",
         _ => "-pdf",
-    };
-    let engine = match mode {
-        "-pdfxe" => "xelatex",
-        "-pdflua" => "lualatex",
-        _ => "pdflatex",
     };
 
     let out_dir = dir.join(BUILD_DIR);
@@ -532,6 +663,42 @@ mod tests {
         assert_eq!(
             root_file(dir.path(), Some(&chapter)).unwrap(),
             dir.path().join("main.tex")
+        );
+        // Mehrere Dokumente in einem Repository: das nächstgelegene gewinnt.
+        fs::create_dir_all(dir.path().join("docs/arbeit/kapitel")).unwrap();
+        fs::write(
+            dir.path().join("docs/arbeit/main.tex"),
+            "\\documentclass{article}",
+        )
+        .unwrap();
+        let nested = dir.path().join("docs/arbeit/kapitel/a.tex");
+        fs::write(&nested, "Text").unwrap();
+        assert_eq!(
+            root_file(dir.path(), Some(&nested)).unwrap(),
+            dir.path().join("docs/arbeit/main.tex")
+        );
+    }
+
+    #[test]
+    fn picks_engine_and_finds_missing_files() {
+        let dir = TempDir::new("engine");
+        let main = dir.path().join("main.tex");
+        fs::write(&main, "\\documentclass{article}\n\\input{preamble}\n").unwrap();
+        fs::write(
+            dir.path().join("preamble.tex"),
+            "% \\usepackage{xeCJK}\n\\usepackage{fontspec}\n",
+        )
+        .unwrap();
+        assert_eq!(choose_engine(&main, "auto"), "lualatex");
+        assert_eq!(choose_engine(&main, "pdflatex"), "lualatex");
+        assert_eq!(choose_engine(&main, "xelatex"), "xelatex");
+        fs::write(dir.path().join("preamble.tex"), "").unwrap();
+        assert_eq!(choose_engine(&main, "auto"), "pdflatex");
+
+        let log = "! LaTeX Error: File `xurl.sty' not found.\n(fontspec) The font \"Liberation Sans\" cannot be found.\nI couldn't open style file unsrtdin.bst\n";
+        assert_eq!(
+            missing_files(log),
+            ["font:Liberation Sans", "unsrtdin.bst", "xurl.sty"]
         );
     }
 

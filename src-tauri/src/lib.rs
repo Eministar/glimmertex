@@ -316,11 +316,45 @@ async fn compile(
             return Err("Es wird bereits kompiliert.".into());
         }
         state.cancel.store(false, Ordering::SeqCst);
-        let result = tex::compile(&main, &engine, shell_escape, &state.cancel);
+        let result = compile_with_packages(&app, &state, &main, &engine, shell_escape);
         state.compiling.store(false, Ordering::SeqCst);
         result
     })
     .await
+}
+
+/// Übersetzt und lädt beim eigenen TinyTeX fehlende Pakete nach, bis es passt.
+fn compile_with_packages(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    main: &Path,
+    engine: &str,
+    shell_escape: bool,
+) -> Result<tex::CompileResult, String> {
+    use tauri::Emitter;
+    let progress = |line: &str| {
+        let _ = app.emit("compile-progress", line);
+    };
+    let managed = tex::detect().managed;
+    let mut tried = std::collections::BTreeSet::new();
+    loop {
+        let result = tex::compile(main, engine, shell_escape, &state.cancel)?;
+        if result.ok || result.cancelled || !managed {
+            return Ok(result);
+        }
+        // TeX bricht beim ersten fehlenden Paket ab, deshalb Runde für Runde.
+        let missing: Vec<String> = tex::missing_files(&result.log)
+            .into_iter()
+            .filter(|f| tried.insert(f.clone()))
+            .collect();
+        if missing.is_empty() || tried.len() > 60 {
+            return Ok(result);
+        }
+        if install::install_files(&missing, &state.cancel, &progress).is_err() {
+            return Ok(result);
+        }
+        progress("Kompiliere erneut …");
+    }
 }
 
 #[tauri::command]
